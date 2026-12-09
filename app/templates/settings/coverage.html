@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Cobertura de Turnos · Planificador de Turnos{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3 class="mb-0 fw-bold">
+                <i class="bi bi-sliders me-2 text-primary"></i>Cobertura Diaria por Turno
+            </h3>
+        </div>
+        <p class="text-muted">
+            Define cuántos médicos son necesarios en cada turno según el tipo de día.
+            El generador automático utilizará estos valores para planificar el mes.
+        </p>
+
+        <div class="card border-0 shadow-sm">
+            <form method="post">
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Turno</th>
+                                <th>Horario</th>
+                                <th>Duración</th>
+                                <th style="width: 170px;">Médicos (L–V)</th>
+                                <th style="width: 190px;">Médicos (Finde / Festivo)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for s in shifts %}
+                            <tr>
+                                <td>
+                                    <span class="shift-pill me-2" style="background-color: {{ s.color }};">
+                                        {{ s.code }}
+                                    </span>
+                                    <strong>{{ s.name }}</strong>
+                                </td>
+                                <td>{{ s.start_time }} – {{ s.end_time }}</td>
+                                <td>{{ s.hours }} h</td>
+                                <td>
+                                    <input type="number" min="0" max="50" class="form-control form-control-sm"
+                                           name="weekday_{{ s.code }}" value="{{ s.weekday_required }}" required>
+                                </td>
+                                <td>
+                                    <input type="number" min="0" max="50" class="form-control form-control-sm"
+                                           name="weekend_{{ s.code }}" value="{{ s.weekend_holiday_required }}" required>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="card-footer bg-white d-flex justify-content-end py-3">
+                    <button type="submit" class="btn btn-primary fw-semibold">
+                        <i class="bi bi-check-lg me-1"></i>Guardar cobertura
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

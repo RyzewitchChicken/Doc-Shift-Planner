@@ -1,0 +1,54 @@
+<div class="modal-header">
+    <h5 class="modal-title">
+        <i class="bi bi-pencil-square me-2 text-primary"></i>
+        {{ doctor.name }} · {{ target_date.strftime('%d/%m/%Y') }}
+    </h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+</div>
+<form hx-post="{{ url_for('dashboard.update_cell', user_id=doctor.id, date_str=date_str) }}"
+      hx-target="#cell-{{ doctor.id }}-{{ date_str }}"
+      hx-swap="outerHTML">
+    <div class="modal-body">
+        <label class="form-label fw-semibold">Seleccionar turno</label>
+        <div class="d-grid gap-2 mb-3">
+            <label class="btn btn-outline-secondary text-start d-flex align-items-center gap-2">
+                <input type="radio" class="form-check-input m-0" name="shift_code" value=""
+                       {% if not selected_code %}checked{% endif %}
+                       hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
+                       hx-target="#cell-validation-box"
+                       hx-include="this">
+                <span><strong>Libre</strong> (sin turno asignado)</span>
+            </label>
+            {% for s in ordered_shifts %}
+            <label class="btn btn-outline-secondary text-start d-flex align-items-center gap-2">
+                <input type="radio" class="form-check-input m-0" name="shift_code" value="{{ s.code }}"
+                       {% if selected_code == s.code %}checked{% endif %}
+                       hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
+                       hx-target="#cell-validation-box"
+                       hx-include="this">
+                <span class="shift-pill" style="background-color: {{ s.color }}; width: 24px; height: 24px; font-size: 0.75rem;">
+                    {{ s.code }}
+                </span>
+                <span><strong>{{ s.name }}</strong> ({{ s.start_time }} – {{ s.end_time }}, {{ s.hours }}h)</span>
+            </label>
+            {% endfor %}
+        </div>
+
+        <div id="cell-validation-box">
+            {% include "dashboard/_cell_validation.html" %}
+        </div>
+
+        {% if show_force %}
+        <div class="form-check mt-2 p-2 bg-danger-subtle rounded border border-danger-subtle">
+            <input class="form-check-input ms-1 me-2" type="checkbox" name="force" value="1" id="forceCheck">
+            <label class="form-check-label text-danger fw-semibold" for="forceCheck">
+                Ignorar restricciones y guardar de todas formas
+            </label>
+        </div>
+        {% endif %}
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary fw-semibold">Guardar cambio</button>
+    </div>
+</form>

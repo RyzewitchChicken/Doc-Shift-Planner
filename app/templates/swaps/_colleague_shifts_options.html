@@ -1,0 +1,7 @@
+<option value="">Sin turno a cambio (ceder turno directamente)</option>
+{% for a in assignments %}
+{% set cfg = shift_configs.get(a.shift_code) %}
+<option value="{{ a.id }}">
+    {{ a.date.strftime('%d/%m/%Y') }} · {{ cfg.name if cfg else a.shift_code }} ({{ a.shift_code }})
+</option>
+{% endfor %}

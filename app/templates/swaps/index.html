@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Intercambios de Turno · Planificador de Turnos{% endblock %}
+
+{% block content %}
+<h3 class="mb-3 fw-bold"><i class="bi bi-arrow-left-right me-2 text-primary"></i>Intercambios de Turnos</h3>
+
+{% if is_admin_view %}
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white py-3">
+        <h5 class="mb-0 fw-bold">Solicitudes pendientes de aprobación final ({{ pending_admin|length }})</h5>
+    </div>
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Solicitante</th>
+                    <th>Turno cedido</th>
+                    <th>Colega</th>
+                    <th>Turno a cambio</th>
+                    <th>Validación</th>
+                    <th class="text-end">Decisión</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in pending_admin %}
+                {% set sw = item.swap %}
+                {% set val = item.validation %}
+                <tr>
+                    <td class="fw-semibold">{{ sw.requester.name }}</td>
+                    <td>
+                        {{ sw.requester_date.strftime('%d/%m/%Y') }}
+                        <span class="badge bg-primary">{{ sw.requester_shift_code }}</span>
+                    </td>
+                    <td class="fw-semibold">{{ sw.target.name }}</td>
+                    <td>
+                        {% if sw.target_date %}
+                            {{ sw.target_date.strftime('%d/%m/%Y') }}
+                            <span class="badge bg-secondary">{{ sw.target_shift_code }}</span>
+                        {% else %}
+                            <span class="text-muted small">Cesión de turno (sin intercambio)</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if val.errors %}
+                            <span class="badge bg-danger">Conflicto</span>
+                            <div class="small text-danger mt-1">{{ val.errors|join(' ') }}</div>
+                        {% elif val.warnings %}
+                            <span class="badge bg-warning text-dark">Aviso</span>
+                            <div class="small text-warning-emphasis mt-1">{{ val.warnings|join(' ') }}</div>
+                        {% else %}
+                            <span class="badge bg-success-subtle text-success-emphasis border">Sin conflictos</span>
+                        {% endif %}
+                        {% if sw.note %}
+                        <div class="small text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>{{ sw.note }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <form method="post" action="{{ url_for('swaps.admin_decision', swap_id=sw.id) }}" class="d-inline">
+                            <input type="hidden" name="action" value="approve">
+                            <button type="submit" class="btn btn-success btn-sm" {% if val.errors %}disabled{% endif %}>
+                                <i class="bi bi-check-lg me-1"></i>Aprobar y aplicar
+                            </button>
+                        </form>
+                        <form method="post" action="{{ url_for('swaps.admin_decision', swap_id=sw.id) }}" class="d-inline">
+                            <input type="hidden" name="action" value="reject">
+                            <button type="submit" class="btn btn-outline-danger btn-sm">
+                                <i class="bi bi-x-lg"></i> Rechazar
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center py-4 text-muted">
+                        No hay intercambios pendientes de aprobación.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white py-3">
+        <h6 class="mb-0 fw-bold">Historial reciente</h6>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Solicitante</th>
+                    <th>Turno</th>
+                    <th>Colega</th>
+                    <th>Turno destino</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sw in history %}
+                {% set st = status_labels.get(sw.status, (sw.status, 'secondary')) %}
+                <tr>
+                    <td>{{ sw.requester.name }}</td>
+                    <td>{{ sw.requester_date.strftime('%d/%m/%Y') }} ({{ sw.requester_shift_code }})</td>
+                    <td>{{ sw.target.name }}</td>
+                    <td>
+                        {% if sw.target_date %}
+                            {{ sw.target_date.strftime('%d/%m/%Y') }} ({{ sw.target_shift_code }})
+                        {% else %}
+                            Cesión directa
+                        {% endif %}
+                    </td>
+                    <td><span class="badge bg-{{ st[1] }}">{{ st[0] }}</span></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center py-3 text-muted">Sin historial todavía.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% else %}
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="mb-0 fw-bold">Proponer intercambio o cesión</h6>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('swaps.create') }}">
+                    <div class="mb-3">
+                        <label for="requester_assignment_id" class="form-label">Mi turno a ceder</label>
+                        <select class="form-select" id="requester_assignment_id" name="requester_assignment_id" required
+                                hx-get="{{ url_for('swaps.preview_validation') }}"
+                                hx-target="#swap-validation-preview"
+                                hx-include="#target_id, #target_assignment_id">
+                            <option value="">Selecciona uno de tus turnos...</option>
+                            {% for a in my_assignments %}
+                            {% set cfg = shift_configs.get(a.shift_code) %}
+                            <option value="{{ a.id }}">
+                                {{ a.date.strftime('%d/%m/%Y') }} · {{ cfg.name if cfg else a.shift_code }} ({{ a.shift_code }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="target_id" class="form-label">Colega</label>
+                        <select class="form-select" id="target_id" name="target_id" required
+                                hx-get="{{ url_for('swaps.colleague_shifts') }}"
+                                hx-target="#target_assignment_id"
+                                hx-swap="innerHTML">
+                            <option value="">Selecciona un compañero...</option>
+                            {% for col in colleagues %}
+                            <option value="{{ col.id }}">{{ col.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="target_assignment_id" class="form-label">Turno del colega a cambio (opcional)</label>
+                        <select class="form-select" id="target_assignment_id" name="target_assignment_id"
+                                hx-get="{{ url_for('swaps.preview_validation') }}"
+                                hx-target="#swap-validation-preview"
+                                hx-include="#requester_assignment_id, #target_id">
+                            <option value="">Sin turno a cambio (ceder turno directamente)</option>
+                        </select>
+                        <div class="form-text">Si no seleccionas un turno, ofreces ceder tu turno al colega.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="note" class="form-label">Motivo / Nota (opcional)</label>
+                        <input type="text" class="form-control" id="note" name="note" maxlength="255"
+                               placeholder="Ej. Compromiso familiar">
+                    </div>
+
+                    <div id="swap-validation-preview" class="mb-3"></div>
+
+                    <button type="submit" class="btn btn-primary w-100 fw-semibold">
+                        <i class="bi bi-send me-1"></i>Enviar solicitud
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white py-3">
+                <h6 class="mb-0 fw-bold">Solicitudes recibidas ({{ incoming|length }})</h6>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>De</th>
+                            <th>Su turno</th>
+                            <th>Tu turno</th>
+                            <th>Estado / Avisos</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in incoming %}
+                        {% set sw = item.swap %}
+                        {% set val = item.validation %}
+                        <tr>
+                            <td class="fw-semibold">{{ sw.requester.name }}</td>
+                            <td>{{ sw.requester_date.strftime('%d/%m/%Y') }} ({{ sw.requester_shift_code }})</td>
+                            <td>
+                                {% if sw.target_date %}
+                                    {{ sw.target_date.strftime('%d/%m/%Y') }} ({{ sw.target_shift_code }})
+                                {% else %}
+                                    Cesión
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if val.errors %}
+                                    <span class="text-danger small">{{ val.errors|join(' ') }}</span>
+                                {% elif val.warnings %}
+                                    <span class="text-warning-emphasis small">{{ val.warnings|join(' ') }}</span>
+                                {% else %}
+                                    <span class="badge bg-success-subtle text-success-emphasis border">Válido</span>
+                                {% endif %}
+                                {% if sw.note %}
+                                <div class="small text-muted">{{ sw.note }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <form method="post" action="{{ url_for('swaps.peer_response', swap_id=sw.id) }}" class="d-inline">
+                                    <input type="hidden" name="action" value="accept">
+                                    <button type="submit" class="btn btn-success btn-sm" {% if val.errors %}disabled{% endif %}>
+                                        Aceptar
+                                    </button>
+                                </form>
+                                <form method="post" action="{{ url_for('swaps.peer_response', swap_id=sw.id) }}" class="d-inline">
+                                    <input type="hidden" name="action" value="reject">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">Rechazar</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center py-3 text-muted">No tienes solicitudes pendientes.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h6 class="mb-0 fw-bold">Mis solicitudes enviadas</h6>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Mi turno</th>
+                            <th>Colega</th>
+                            <th>Turno destino</th>
+                            <th>Estado</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sw in outgoing %}
+                        {% set st = status_labels.get(sw.status, (sw.status, 'secondary')) %}
+                        <tr>
+                            <td>{{ sw.requester_date.strftime('%d/%m/%Y') }} ({{ sw.requester_shift_code }})</td>
+                            <td>{{ sw.target.name }}</td>
+                            <td>
+                                {% if sw.target_date %}
+                                    {{ sw.target_date.strftime('%d/%m/%Y') }} ({{ sw.target_shift_code }})
+                                {% else %}
+                                    Cesión directa
+                                {% endif %}
+                            </td>
+                            <td><span class="badge bg-{{ st[1] }}">{{ st[0] }}</span></td>
+                            <td class="text-end">
+                                {% if sw.status in ('PENDING_PEER', 'PENDING_ADMIN') %}
+                                <form method="post" action="{{ url_for('swaps.cancel', swap_id=sw.id) }}" class="d-inline">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">Cancelar</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center py-3 text-muted">No has enviado solicitudes todavía.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

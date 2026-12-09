@@ -1,0 +1,92 @@
+body {
+    background-color: #f4f6f9;
+}
+
+.schedule-table-wrapper {
+    overflow-x: auto;
+    border-radius: 0.5rem;
+    border: 1px solid #dee2e6;
+    background: #ffffff;
+}
+
+.schedule-grid {
+    margin-bottom: 0;
+    font-size: 0.85rem;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.schedule-grid th,
+.schedule-grid td {
+    text-align: center;
+    vertical-align: middle;
+    min-width: 42px;
+    height: 44px;
+    padding: 0.25rem;
+    border-bottom: 1px solid #dee2e6;
+    border-right: 1px solid #e9ecef;
+}
+
+.schedule-grid th.sticky-col,
+.schedule-grid td.sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background-color: #ffffff;
+    min-width: 190px;
+    max-width: 220px;
+    text-align: left;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+    border-right: 2px solid #ced4da;
+}
+
+.schedule-grid thead th.sticky-col {
+    z-index: 3;
+    background-color: #f8f9fa;
+}
+
+.schedule-grid tr.my-row td,
+.schedule-grid tr.my-row td.sticky-col {
+    background-color: #eef5ff;
+}
+
+.col-weekend {
+    background-color: #f1f3f5 !important;
+}
+
+.col-holiday {
+    background-color: #fff3cd !important;
+}
+
+.col-today {
+    box-shadow: inset 0 2px 0 #0d6efd;
+}
+
+.shift-cell-editable {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.shift-cell-editable:hover {
+    background-color: #e7f1ff !important;
+}
+
+.shift-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 0.375rem;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.8rem;
+    letter-spacing: 0.02em;
+}
+
+.unavail-mark {
+    color: #adb5bd;
+    font-size: 0.72rem;
+    font-weight: 600;
+}

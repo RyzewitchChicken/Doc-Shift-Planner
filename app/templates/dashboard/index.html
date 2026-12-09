@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}{{ month_name }} {{ year }} · Planificador de Turnos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+    <div class="d-flex align-items-center gap-2">
+        <a href="{{ url_for('dashboard.index', year=prev_year, month=prev_month) }}"
+           class="btn btn-outline-secondary btn-sm" title="Mes anterior">
+            <i class="bi bi-chevron-left"></i>
+        </a>
+        <h3 class="mb-0 fw-bold">{{ month_name }} {{ year }}</h3>
+        <a href="{{ url_for('dashboard.index', year=next_year, month=next_month) }}"
+           class="btn btn-outline-secondary btn-sm" title="Mes siguiente">
+            <i class="bi bi-chevron-right"></i>
+        </a>
+        <a href="{{ url_for('dashboard.index') }}" class="btn btn-outline-primary btn-sm ms-1">
+            Hoy
+        </a>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if current_user.is_admin %}
+        <form method="post" action="{{ url_for('dashboard.generate') }}" class="m-0"
+              onsubmit="return confirm('¿Generar automáticamente los turnos de {{ month_name }} {{ year }}? Esto reemplazará los turnos actuales del mes.');">
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="month" value="{{ month }}">
+            <button type="submit" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-magic me-1"></i>Generar turnos automáticamente
+            </button>
+        </form>
+        {% else %}
+        <a href="{{ url_for('swaps.index') }}" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-arrow-left-right me-1"></i>Proponer intercambio
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Shift Legend -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-3 small">
+        <span class="text-muted fw-semibold">Turnos:</span>
+        {% for s in ordered_shifts %}
+        <span class="d-inline-flex align-items-center gap-1">
+            <span class="shift-pill" style="background-color: {{ s.color }}; width: 22px; height: 22px; font-size: 0.72rem;">
+                {{ s.code }}
+            </span>
+            <span><strong>{{ s.name }}</strong> ({{ s.start_time }}–{{ s.end_time }})</span>
+        </span>
+        {% endfor %}
+        <span class="ms-lg-auto d-inline-flex align-items-center gap-3 text-muted">
+            <span><span class="badge border text-dark col-weekend">&nbsp;&nbsp;</span> Fin de semana</span>
+            <span><span class="badge border text-dark col-holiday">&nbsp;&nbsp;</span> Festivo</span>
+            <span><span class="unavail-mark">Aus.</span> Ausencia/Vacaciones</span>
+        </span>
+    </div>
+</div>
+
+{% if not doctors %}
+<div class="card border-0 shadow-sm">
+    <div class="card-body text-center py-5">
+        <i class="bi bi-people display-4 text-muted"></i>
+        <h5 class="mt-3">No hay médicos activos registrados</h5>
+        <p class="text-muted mb-3">
+            {% if current_user.is_admin %}
+            Agrega médicos al departamento para comenzar a planificar los turnos del mes.
+            {% else %}
+            El coordinador aún no ha registrado médicos activos en el departamento.
+            {% endif %}
+        </p>
+        {% if current_user.is_admin %}
+        <a href="{{ url_for('doctors.create_doctor') }}" class="btn btn-primary">
+            <i class="bi bi-person-plus me-1"></i>Registrar primer médico
+        </a>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="schedule-table-wrapper shadow-sm">
+    <table class="table schedule-grid">
+        <thead class="table-light">
+            <tr>
+                <th class="sticky-col">Médico</th>
+                {% for day in days %}
+                <th class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if day.date == today %}col-today{% endif %}"
+                    {% if day.holiday_name %}title="Festivo: {{ day.holiday_name }}"{% else %}title="{{ day.weekday_name }}"{% endif %}>
+                    <div class="small text-muted fw-normal" style="font-size: 0.7rem;">{{ day.weekday_initial }}</div>
+                    <div>{{ day.num }}</div>
+                </th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for doc in doctors %}
+            <tr class="{% if not current_user.is_admin and doc.id == current_user.id %}my-row{% endif %}">
+                <td class="sticky-col fw-medium text-truncate" title="{{ doc.name }}">
+                    {{ doc.name }}
+                    {% if doc.weekday_only %}
+                    <span class="badge bg-light text-secondary border ms-1" title="Solo días laborables">L-V</span>
+                    {% endif %}
+                </td>
+                {% for day in days %}
+                    {% set assignment = assignment_map.get((doc.id, day.date)) %}
+                    {% set unavail_reason = unavail_map.get((doc.id, day.date)) %}
+                    {% set is_admin = current_user.is_admin %}
+                    {% include "dashboard/_cell_td.html" %}
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if current_user.is_admin %}
+<div class="modal fade" id="cellEditModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" id="cell-modal-content">
+            <div class="modal-body text-center py-4">
+                <div class="spinner-border text-primary" role="status"></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if current_user.is_admin %}
+<script>
+document.body.addEventListener("closeCellModal", function () {
+    const modalEl = document.getElementById("cellEditModal");
+    const instance = bootstrap.Modal.getInstance(modalEl);
+    if (instance) {
+        instance.hide();
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+<td id="cell-{{ doc.id }}-{{ day.iso }}"
+    class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if is_admin %}shift-cell-editable{% endif %}"
+    {% if is_admin %}
+    hx-get="{{ url_for('dashboard.get_cell_modal', user_id=doc.id, date_str=day.iso) }}"
+    hx-target="#cell-modal-content"
+    hx-trigger="click"
+    data-bs-toggle="modal"
+    data-bs-target="#cellEditModal"
+    {% endif %}
+    {% if unavail_reason %}title="Ausencia: {{ unavail_reason }}"{% elif day.holiday_name %}title="Festivo: {{ day.holiday_name }}"{% endif %}>
+    {% if assignment %}
+        {% set cfg = shift_configs.get(assignment.shift_code) %}
+        <span class="shift-pill" style="background-color: {{ cfg.color if cfg else '#6c757d' }};"
+              title="{{ cfg.name if cfg else assignment.shift_code }}">
+            {{ assignment.shift_code }}
+        </span>
+    {% elif unavail_reason %}
+        <span class="unavail-mark">Aus.</span>
+    {% endif %}
+</td>

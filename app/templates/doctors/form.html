@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ "Editar médico" if doctor else "Nuevo médico" }} · Planificador de Turnos{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-3">
+                <h5 class="mb-0 fw-bold">
+                    <i class="bi bi-person-badge me-2 text-primary"></i>
+                    {{ "Editar médico" if doctor else "Registrar nuevo médico" }}
+                </h5>
+            </div>
+            <div class="card-body p-4">
+                <form method="post">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="name" class="form-label">Nombre completo</label>
+                            <input type="text" class="form-control" id="name" name="name"
+                                   value="{{ doctor.name if doctor else '' }}" placeholder="Dra. Laura Gómez" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="email" class="form-label">Correo electrónico</label>
+                            <input type="email" class="form-control" id="email" name="email"
+                                   value="{{ doctor.email if doctor else '' }}" placeholder="laura@hospital.local" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="password" class="form-label">
+                                {{ "Nueva contraseña (opcional)" if doctor else "Contraseña inicial" }}
+                            </label>
+                            <input type="password" class="form-control" id="password" name="password"
+                                   {% if not doctor %}required{% endif %}>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="birth_date" class="form-label">Fecha de nacimiento</label>
+                            <input type="date" class="form-control" id="birth_date" name="birth_date"
+                                   value="{{ doctor.birth_date.isoformat() if doctor and doctor.birth_date else '' }}">
+                        </div>
+                    </div>
+
+                    <hr class="my-4">
+                    <h6 class="fw-semibold mb-3">Restricciones y estado</h6>
+
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="weekday_only" name="weekday_only"
+                               {% if doctor and doctor.weekday_only %}checked{% endif %}>
+                        <label class="form-check-label" for="weekday_only">
+                            Solo días laborables (no trabaja fines de semana ni festivos)
+                        </label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="no_holidays" name="no_holidays"
+                               {% if doctor and doctor.no_holidays %}checked{% endif %}>
+                        <label class="form-check-label" for="no_holidays">
+                            No trabaja en días festivos
+                        </label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="no_birthday" name="no_birthday"
+                               {% if not doctor or doctor.no_birthday %}checked{% endif %}>
+                        <label class="form-check-label" for="no_birthday">
+                            No trabaja el día de su cumpleaños
+                        </label>
+                    </div>
+                    <div class="form-check form-switch mb-4">
+                        <input class="form-check-input" type="checkbox" id="is_active_doctor" name="is_active_doctor"
+                               {% if not doctor or doctor.is_active_doctor %}checked{% endif %}>
+                        <label class="form-check-label" for="is_active_doctor">
+                            Médico activo en el planificador mensual
+                        </label>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2">
+                        <a href="{{ url_for('doctors.list_doctors') }}" class="btn btn-light">Cancelar</a>
+                        <button type="submit" class="btn btn-primary fw-semibold">
+                            <i class="bi bi-check-lg me-1"></i>Guardar
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
