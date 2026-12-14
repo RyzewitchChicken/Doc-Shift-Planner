@@ -1,0 +1,911 @@
+{% extends "base.html" %}
+{% block title %}Planeamiento · {{ month_name }} {{ year }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Navegación de mes">
+            <a href="{{ url_for('planning.index', year=prev_year, month=prev_month) }}"
+               class="btn btn-outline-secondary" title="Mes anterior">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+            <a href="{{ url_for('planning.index') }}" class="btn btn-outline-secondary">Hoy</a>
+            <a href="{{ url_for('planning.index', year=next_year, month=next_month) }}"
+               class="btn btn-outline-secondary" title="Mes siguiente">
+                <i class="bi bi-chevron-right"></i>
+            </a>
+        </div>
+        <h1 class="page-title ms-1 d-inline-flex align-items-center gap-2">
+            {{ month_name }} {{ year }}
+            <span class="status-chip status-chip-warn">Borrador</span>
+        </h1>
+        <form method="get" action="{{ url_for('planning.index') }}" class="d-inline-flex align-items-center gap-1 ms-1">
+            <input type="month" name="month_ym" value="{{ month_ym }}" class="form-control form-control-sm"
+                   style="width: 145px;" aria-label="Seleccionar mes">
+            <button type="submit" class="btn btn-outline-secondary btn-sm">Ir</button>
+        </form>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if doctors %}
+        <button type="button" class="btn btn-outline-secondary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#vacationModal">
+            <i class="bi bi-sun me-1"></i>Asignar vacaciones
+        </button>
+
+        <button type="button" class="btn btn-outline-secondary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#batchAssignModal">
+            <i class="bi bi-people me-1"></i>Asignar turno a grupo
+        </button>
+
+        <button type="button" class="btn btn-primary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#confirmGenerateModal">
+            <i class="bi bi-magic me-1"></i>Generar borrador (150 h)
+        </button>
+
+        {% if compliance_report %}
+        <button type="button" class="btn btn-outline-secondary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#verificationReportModal">
+            <i class="bi bi-clipboard2-check me-1"></i>Verificar
+        </button>
+        {% endif %}
+
+        {% if draft_count > 0 %}
+        <form method="post" action="{{ url_for('planning.publish') }}" class="m-0"
+              onsubmit="return confirm('¿Publicar este borrador de {{ month_name }} {{ year }} en la página principal? Esto moverá el borrador a la vista publicada.');">
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="month" value="{{ month }}">
+            <button type="submit" class="btn btn-publish btn-sm">
+                <i class="bi bi-cloud-upload me-1"></i>Publicar
+            </button>
+        </form>
+        {% endif %}
+
+        {% if published_count > 0 or draft_count > 0 %}
+        <div class="dropdown">
+            <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Más acciones">
+                <i class="bi bi-three-dots"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                {% if published_count > 0 %}
+                <li>
+                    <form method="post" action="{{ url_for('planning.import_published') }}" class="m-0"
+                          onsubmit="return confirm('¿Copiar los {{ published_count }} turnos publicados de {{ month_name }} {{ year }} al borrador para editarlos?');">
+                        <input type="hidden" name="year" value="{{ year }}">
+                        <input type="hidden" name="month" value="{{ month }}">
+                        <button type="submit" class="dropdown-item small">
+                            <i class="bi bi-copy me-2"></i>Copiar publicado al borrador
+                        </button>
+                    </form>
+                </li>
+                {% endif %}
+                {% if draft_count > 0 %}
+                <li>
+                    <form method="post" action="{{ url_for('planning.clear_draft') }}" class="m-0"
+                          onsubmit="return confirm('¿Vaciar todos los turnos del borrador de {{ month_name }} {{ year }}?');">
+                        <input type="hidden" name="year" value="{{ year }}">
+                        <input type="hidden" name="month" value="{{ month }}">
+                        <button type="submit" class="dropdown-item small text-danger">
+                            <i class="bi bi-eraser me-2"></i>Vaciar borrador
+                        </button>
+                    </form>
+                </li>
+                {% endif %}
+            </ul>
+        </div>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+
+<!-- Slim Unified Status & Drawers Strip -->
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-1 mb-2 small">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="status-chip">Borrador: {{ draft_count }}</span>
+        {% if published_count > 0 %}
+        <span class="status-chip status-chip-ok">Publicado: {{ published_count }}</span>
+        {% else %}
+        <span class="status-chip">Sin publicar</span>
+        {% endif %}
+        <span class="status-chip">Meta: {{ monthly_target_hours }} h/médico</span>
+        <span class="text-muted ms-1 d-none d-md-inline">
+            Arrastra celdas para marcar Días libres
+        </span>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <button class="btn btn-ghost btn-sm py-1 px-2" type="button"
+                data-bs-toggle="collapse" data-bs-target="#planLegendCollapse">
+            Leyenda
+        </button>
+        {% if doctor_restrictions_list %}
+        <button class="btn btn-ghost btn-sm py-1 px-2" type="button"
+                data-bs-toggle="collapse" data-bs-target="#docRestrictionsCollapse">
+            Restricciones ({{ doctor_restrictions_list|length }})
+        </button>
+        {% endif %}
+        {% if month_unavailabilities %}
+        <button class="btn btn-ghost btn-sm py-1 px-2" type="button"
+                data-bs-toggle="collapse" data-bs-target="#monthVacationsCollapse">
+            Ausencias ({{ month_unavailabilities|length }})
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Collapsible Drawers (collapsed by default for clean grid focus) -->
+<div class="collapse mb-2" id="planLegendCollapse">
+    <div class="card card-body py-2 px-3 small">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% for s in ordered_shifts %}
+            <span class="d-inline-flex align-items-center gap-1 me-1" title="{{ s.name }} ({{ s.hours }}h)">
+                <span class="shift-pill shift-pill-sm" data-code="{{ s.code }}">{{ s.code }}</span>
+                <span class="text-muted">{{ s.hours }}h</span>
+            </span>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+{% if doctor_restrictions_list %}
+<div class="collapse mb-3" id="docRestrictionsCollapse">
+    <div class="card">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <span class="fw-semibold small text-muted">
+                Restricciones cargadas desde Médicos ({{ doctor_restrictions_list|length }})
+            </span>
+            <a href="{{ url_for('doctors.list_doctors') }}" class="small text-decoration-none">Gestionar médicos</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 small">
+                <thead>
+                    <tr>
+                        <th>Médico</th>
+                        <th>Días permitidos</th>
+                        <th>Festivos</th>
+                        <th>Turnos permitidos / Días fijos</th>
+                        <th>Estado</th>
+                        <th class="text-end">Editar</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in doctor_restrictions_list %}
+                    <tr>
+                        <td class="fw-medium">{{ r.name }}</td>
+                        <td>
+                            {{ r.weekdays_summary }}
+                            {% if r.morning_only %}
+                            <span class="status-chip ms-1">Solo/Resto mañanas</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ "Sí" if r.works_holidays else "No" }}</td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-1">
+                            {% if r.guard_target_days %}
+                            <span class="status-chip status-chip-ok">Guardias×{{ r.guard_target_days }}</span>
+                            {% endif %}
+                            {% for q in r.quotas %}
+                            <span class="status-chip">
+                                {{ q.code }}{% if q.target_days %}×{{ q.target_days }}{% endif %}{% if q.weekdays_short %} ({{ q.weekdays_short }}){% endif %}
+                            </span>
+                            {% endfor %}
+                            </div>
+                        </td>
+                        <td>
+                            {% if r.restrictions_reviewed %}
+                            <span class="text-success small"><i class="bi bi-check-circle-fill"></i> Confirmado</span>
+                            {% else %}
+                            <span class="text-muted small"><i class="bi bi-circle"></i> Por revisar</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <a href="{{ url_for('doctors.edit_doctor', user_id=r.id) }}" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                                Editar
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if month_unavailabilities %}
+<div class="collapse mb-3" id="monthVacationsCollapse">
+    <div class="card">
+        <div class="card-header py-2">
+            <span class="fw-semibold small text-muted">
+                Vacaciones y ausencias en {{ month_name }} {{ year }} ({{ month_unavailabilities|length }})
+            </span>
+        </div>
+        <div class="card-body py-2 px-3">
+            <div class="d-flex flex-wrap gap-2">
+                {% for u in month_unavailabilities %}
+                <div class="status-chip py-1 px-2">
+                    <span>
+                        <strong>{{ u.user.name }}</strong>:
+                        {{ u.start_date.strftime('%d/%m') }}–{{ u.end_date.strftime('%d/%m') }}
+                        ({{ u.reason }}{% if u.reason == 'Tiempo parcial' and u.part_time_hours %} · {{ u.part_time_hours }}h{% endif %})
+                    </span>
+                    <form method="post" action="{{ url_for('doctors.delete_vacation', unavail_id=u.id) }}" class="m-0 d-inline"
+                          onsubmit="return confirm('¿Eliminar esta ausencia de {{ u.user.name }}?');">
+                        <input type="hidden" name="next_url" value="{{ url_for('planning.index', year=year, month=month) }}">
+                        <button type="submit" class="btn-close" style="font-size: 0.55rem;" aria-label="Eliminar"></button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if not doctors %}
+<div class="card">
+    <div class="card-body text-center py-5">
+        <i class="bi bi-people fs-1 text-muted"></i>
+        <h5 class="mt-3 fw-semibold">No hay médicos activos registrados</h5>
+        <p class="text-muted small mb-3">Agrega médicos al departamento y configura sus restricciones para comenzar.</p>
+        <a href="{{ url_for('doctors.create_doctor') }}" class="btn btn-primary btn-sm">
+            <i class="bi bi-person-plus me-1"></i>Registrar primer médico
+        </a>
+    </div>
+</div>
+{% else %}
+<div class="schedule-table-wrapper">
+    <table class="table schedule-grid">
+        <thead>
+            <tr>
+                <th class="sticky-col">Médico (Borrador)</th>
+                <th style="min-width: 82px;">Horas</th>
+                {% for day in days %}
+                <th class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if day.date == today %}col-today{% endif %}"
+                    {% if day.holiday_name %}title="Festivo: {{ day.holiday_name }}"{% else %}title="{{ day.weekday_name }}"{% endif %}>
+                    <div class="text-muted fw-normal" style="font-size: 0.68rem;">{{ day.weekday_initial }}</div>
+                    <div>{{ day.num }}</div>
+                </th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for doc in doctors %}
+            <tr>
+                <td class="sticky-col fw-medium text-truncate" title="{{ doc.name }}">
+                    {{ doc.name }}
+                    {% if doc.profile_rule and not doc.profile_rule.whole_week %}
+                    <span class="status-chip ms-1 py-0 px-1" style="font-size: 0.66rem;" title="{{ doc.profile_rule.weekdays_summary_es }}">Restr.</span>
+                    {% endif %}
+                </td>
+                {% set doc_id = doc.id %}
+                {% set hours = doctor_hours_map.get(doc.id, 0) %}
+                {% set target_hours = doctor_targets_map.get(doc.id, monthly_target_hours) %}
+                {% set oob = False %}
+                {% include "dashboard/_doc_hours_td.html" %}
+                {% for day in days %}
+                    {% set assignment = assignment_map.get((doc.id, day.date)) %}
+                    {% set unavail_reason = unavail_map.get((doc.id, day.date)) %}
+                    {% set cell_edit_url = url_for('planning.get_cell_modal', user_id=doc.id, date_str=day.iso) %}
+                    {% set enable_drag_select = True %}
+                    {% include "dashboard/_cell_td.html" %}
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td class="sticky-col fw-semibold small text-muted">Médicos trabajando / día</td>
+                <td class="small text-muted">—</td>
+                {% for day in days %}
+                {% set day_iso = day.iso %}
+                {% set cnt = daily_working_counts.get(day.iso, 0) %}
+                {% set miss = daily_missing_mandatory.get(day.iso, []) %}
+                {% set oob = False %}
+                {% include "planning/_daily_count_td.html" %}
+                {% endfor %}
+            </tr>
+        </tfoot>
+    </table>
+</div>
+{% set oob = False %}
+{% include "planning/_area_tables.html" %}
+{% endif %}
+
+<!-- Cell Edit Modal -->
+<div class="modal fade" id="cellEditModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content" id="cell-modal-content">
+            <div class="modal-body text-center py-4">
+                <div class="spinner-border text-secondary" role="status"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Pre-Generation Restriction Confirmation Modal -->
+<div class="modal fade" id="confirmGenerateModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fs-6 fw-semibold">
+                    Confirmar restricciones antes de generar ({{ month_name }} {{ year }})
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-3">
+                    Verifica que todas las restricciones de cada médico fueron configuradas correctamente en la pestaña
+                    <strong>Médicos</strong> antes de generar el borrador de <strong>150 h</strong>.
+                </p>
+                <div class="table-responsive" style="max-height: 320px;">
+                    <table class="table table-sm align-middle mb-0 small">
+                        <thead>
+                            <tr>
+                                <th>Médico</th>
+                                <th>Días</th>
+                                <th>Festivos</th>
+                                <th>Turnos / Cuotas</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for r in doctor_restrictions_list %}
+                            <tr>
+                                <td class="fw-medium">{{ r.name }}</td>
+                                <td>
+                                    {{ r.weekdays_summary }}
+                                    {% if r.morning_only %}
+                                    <span class="status-chip ms-1">Solo/Resto mañanas</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ "Sí" if r.works_holidays else "No" }}</td>
+                                <td>
+                                    <div class="d-flex flex-wrap gap-1">
+                                    {% if r.guard_target_days %}
+                                    <span class="status-chip status-chip-ok">Guardias×{{ r.guard_target_days }}</span>
+                                    {% endif %}
+                                    {% for q in r.quotas %}
+                                    <span class="status-chip">{{ q.code }}{% if q.target_days %}×{{ q.target_days }}{% endif %}{% if q.weekdays_short %} ({{ q.weekdays_short }}){% endif %}</span>
+                                    {% endfor %}
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if r.restrictions_reviewed %}
+                                    <span class="status-chip status-chip-ok">Confirmado</span>
+                                    {% else %}
+                                    <span class="status-chip status-chip-warn">Por revisar</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between flex-wrap gap-2 align-items-end">
+                <a href="{{ url_for('doctors.list_doctors') }}" class="btn btn-outline-secondary btn-sm">
+                    Revisar en Médicos
+                </a>
+                <form method="post" action="{{ url_for('planning.generate') }}" class="m-0 d-flex flex-column align-items-end gap-2">
+                    <input type="hidden" name="year" value="{{ year }}">
+                    <input type="hidden" name="month" value="{{ month }}">
+                    {% if draft_count > 0 %}
+                    <div class="border rounded p-2 bg-light small text-start w-100">
+                        <div class="fw-semibold mb-1 text-dark">Ya existe un borrador para este mes:</div>
+                        <div class="form-check mb-1">
+                            <input class="form-check-input" type="radio" name="gen_mode" value="redo" id="genModeRedo" {% if not is_partial_draft %}checked{% endif %}>
+                            <label class="form-check-label" for="genModeRedo">
+                                <strong>Rehacer borrador desde cero</strong>
+                                <span class="text-muted">(aplica las restricciones actuales)</span>
+                            </label>
+                        </div>
+                        <div class="form-check mb-1">
+                            <input class="form-check-input" type="radio" name="gen_mode" value="shuffle" id="genModeShuffle">
+                            <label class="form-check-label" for="genModeShuffle">
+                                <strong>Rehacer borrador con turnos diferentes</strong>
+                                <span class="text-muted">(nueva distribución alternativa)</span>
+                            </label>
+                        </div>
+                        <div class="form-check {% if batch_group_count > 0 %}mb-2{% else %}mb-0{% endif %}">
+                            <input class="form-check-input" type="radio" name="gen_mode" value="keep" id="genModeKeep" {% if is_partial_draft %}checked{% endif %}>
+                            <label class="form-check-label" for="genModeKeep">
+                                <strong>Conservar turnos actuales y completar faltantes</strong>
+                                <span class="text-muted">(hasta 150 h)</span>
+                            </label>
+                        </div>
+                        {% if batch_group_count > 0 %}
+                        <div class="form-check border-top pt-2 mb-0">
+                            <input class="form-check-input" type="checkbox" name="preserve_groups" value="1" id="preserveGroupsCheck" checked>
+                            <label class="form-check-label" for="preserveGroupsCheck">
+                                <strong>Conservar grupos asignados ({{ batch_group_count }})</strong>
+                                <span class="text-muted">(reubicando a otra fecha del mismo día de semana si es necesario)</span>
+                            </label>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-magic me-1"></i>Confirmar y generar borrador
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Post-Generation Verification Popup -->
+{% if compliance_report %}
+<div class="modal fade" id="verificationReportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fs-6 fw-semibold">
+                    Verificación de restricciones y 150 h · {{ month_name }} {{ year }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <span class="status-chip {% if compliance_report.all_hours_met %}status-chip-ok{% else %}status-chip-warn{% endif %}">
+                        Meta 150 h/médico: {{ "Cumplida" if compliance_report.all_hours_met else "Revisar horas" }}
+                    </span>
+                    <span class="status-chip {% if compliance_report.daily_min_met %}status-chip-ok{% else %}status-chip-warn{% endif %}">
+                        Mínimo diario (5 méd. L-S + GD/GN/CI/AC/UCI): {{ "Cumplido" if compliance_report.daily_min_met else "Con faltantes" }}
+                    </span>
+                    <span class="status-chip {% if compliance_report.all_quotas_met %}status-chip-ok{% else %}status-chip-warn{% endif %}">
+                        Cuotas por turno: {{ "Cumplidas" if compliance_report.all_quotas_met else "Parcial" }}
+                    </span>
+                    <span class="status-chip {% if compliance_report.all_restrictions_reviewed %}status-chip-ok{% endif %}">
+                        Perfiles revisados en Médicos: {{ "Todos" if compliance_report.all_restrictions_reviewed else "Hay perfiles sin revisar" }}
+                    </span>
+                </div>
+
+                {% if compliance_report.daily_issues %}
+                <div class="alert alert-subtle-warning small py-2">
+                    <strong>Días con cobertura incompleta:</strong>
+                    {% for iss in compliance_report.daily_issues[:6] %}
+                        {{ iss.date.strftime('%d/%m') }} ({{ iss.missing|join(', ') }}){% if not loop.last %}; {% endif %}
+                    {% endfor %}
+                    {% if compliance_report.daily_issues|length > 6 %} y {{ compliance_report.daily_issues|length - 6 }} más.{% endif %}
+                </div>
+                {% endif %}
+
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0 small tabular-nums">
+                        <thead>
+                            <tr>
+                                <th>Médico</th>
+                                <th>Horas</th>
+                                <th>Guardias (GD / GN)</th>
+                                <th>Días / Festivos</th>
+                                <th>Cuotas solicitadas</th>
+                                <th>Créditos (V / L / O / +F)</th>
+                                <th>Domingos</th>
+                                <th>Restricciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for d in compliance_report.doctor_summaries %}
+                            <tr>
+                                <td class="fw-medium">{{ d.name }}</td>
+                                <td>
+                                    <span class="hours-pill {% if d.hours_met %}hours-pill-ok{% else %}hours-pill-under{% endif %}">
+                                        {{ d.total_hours }} / {{ d.target_hours }} h
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="status-chip">
+                                        GD: {{ d.gd_days }} · GN: {{ d.gn_days }}
+                                    </span>
+                                    {% if d.can_work_both_guards and (d.gd_days + d.gn_days > 0) %}
+                                    {% if d.gd_days == d.gn_days %}
+                                    <span class="status-chip status-chip-ok">Igual</span>
+                                    {% elif d.gd_days == d.gn_days + 1 and d.has_last_day_gd %}
+                                    <span class="status-chip status-chip-ok">Balanceado (+GD fin de mes)</span>
+                                    {% elif d.gn_days == d.gd_days + 1 and d.has_first_day_gn %}
+                                    <span class="status-chip status-chip-ok">Balanceado (+GN inicio)</span>
+                                    {% else %}
+                                    <span class="status-chip status-chip-warn">Desigual</span>
+                                    {% endif %}
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {{ d.weekdays_summary }} ·
+                                    {{ "Sí fest." if d.works_holidays else "No fest." }}
+                                </td>
+                                <td>
+                                    {% if d.quotas %}
+                                        {% for q in d.quotas %}
+                                        <span class="status-chip {% if q.met %}status-chip-ok{% else %}status-chip-warn{% endif %}">
+                                            {{ q.code }}: {{ q.assigned_days }}/{{ q.target_days }}
+                                        </span>
+                                        {% endfor %}
+                                    {% else %}
+                                        <span class="text-muted">Automático</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-muted">
+                                    V:{{ d.v_days }} · L:{{ d.l_days }} · O:{{ d.o_days }} · F:{{ d.f_days }} · DL:{{ d.dl_days }}
+                                </td>
+                                <td>{{ d.sundays_count }}</td>
+                                <td>
+                                    {% if d.restrictions_reviewed %}
+                                    <span class="text-success"><i class="bi bi-check-circle-fill"></i> Confirmadas</span>
+                                    {% else %}
+                                    <a href="{{ url_for('doctors.edit_doctor', user_id=d.id) }}" class="text-muted">
+                                        Revisar en Médicos
+                                    </a>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <a href="{{ url_for('doctors.list_doctors') }}" class="btn btn-outline-secondary btn-sm">Ir a Médicos</a>
+                <button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">
+                    Entendido, continuar en Planeamiento
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Batch Group Assignment Modal -->
+<div class="modal fade" id="batchAssignModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fs-6 fw-semibold">
+                    Asignar turno a grupo de médicos ({{ month_name }} {{ year }})
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <form method="post" action="{{ url_for('planning.batch_assign') }}">
+                <input type="hidden" name="year" value="{{ year }}">
+                <input type="hidden" name="month" value="{{ month }}">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <label class="form-label small fw-semibold mb-0">Seleccionar médicos</label>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary" id="batchSelectAll">Todos</button>
+                                <button type="button" class="btn btn-outline-secondary" id="batchClearAll">Limpiar</button>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for doc in doctors %}
+                            <input type="checkbox" class="btn-check batch-doc-check" id="bdoc_{{ doc.id }}"
+                                   name="doctor_ids" value="{{ doc.id }}" autocomplete="off">
+                            <label class="btn btn-outline-secondary pill-toggle-label py-1 px-3" for="bdoc_{{ doc.id }}">
+                                {{ doc.name }}
+                                <span class="opacity-75 ms-1 small tabular-nums">{{ doctor_hours_map.get(doc.id, 0) }}h</span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="batch_shift_code" class="form-label small fw-semibold">Tipo de turno</label>
+                            <select class="form-select form-select-sm" id="batch_shift_code" name="shift_code" required>
+                                {% for s in work_ordered_shifts %}
+                                <option value="{{ s.code }}">{{ s.code }} — {{ s.name }} ({{ s.hours }} h)</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="batch_days" class="form-label small fw-semibold">Días al mes por médico</label>
+                            <input type="number" class="form-control form-control-sm" id="batch_days" name="days_per_doctor"
+                                   min="1" max="31" value="6" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold d-block mb-1">Modo de asignación</label>
+                        <div class="d-flex flex-wrap gap-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="mode" id="batchModeTotal" value="total" checked>
+                                <label class="form-check-label small" for="batchModeTotal">
+                                    Completar hasta N días totales en el mes
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="mode" id="batchModeAdd" value="add">
+                                <label class="form-check-label small" for="batchModeAdd">
+                                    Añadir N días adicionales al borrador
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold d-block mb-1">Días de semana (opcional — vacío = cualquier día permitido)</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for day_idx, day_label in weekday_labels %}
+                            <input type="checkbox" class="btn-check" id="bwd_{{ day_idx }}"
+                                   name="batch_weekdays" value="{{ day_idx }}" autocomplete="off">
+                            <label class="btn btn-outline-secondary pill-toggle-label py-1 px-2" for="bwd_{{ day_idx }}">
+                                {{ day_label }}
+                            </label>
+                            {% endfor %}
+                        </div>
+                        <div class="form-text mt-1">
+                            Las fechas dentro de los días elegidos se asignan aleatoriamente; al generar el borrador el grupo podrá moverse a otra fecha del mismo día de semana para encajar la programación.
+                        </div>
+                    </div>
+
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="batchGuardOverflow"
+                               name="allow_guard_overflow" value="1" checked>
+                        <label class="form-check-label small" for="batchGuardOverflow">
+                            Usar <strong>GD1/GD2</strong> o <strong>GN1/GN2</strong> automáticamente si el puesto principal GD/GN ya está ocupado en una fecha
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="batchSameDay"
+                               name="same_day" value="1">
+                        <label class="form-check-label small fw-semibold" for="batchSameDay">
+                            El grupo seleccionado trabajará el mismo día (coincidir en las mismas fechas)
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="bi bi-check2-all me-1"></i>Añadir al borrador
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Assign Vacation Modal -->
+<div class="modal fade" id="vacationModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fs-6 fw-semibold">
+                    Asignar vacaciones / ausencia
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <form method="post" action="{{ url_for('doctors.vacations') }}">
+                <input type="hidden" name="next_url" value="{{ url_for('planning.index', year=year, month=month) }}">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="vac_user_id" class="form-label small fw-semibold">Médico</label>
+                        <select class="form-select form-select-sm" id="vac_user_id" name="user_id" required>
+                            <option value="">Selecciona un médico...</option>
+                            {% for doc in doctors %}
+                            <option value="{{ doc.id }}">{{ doc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label for="vac_start_date" class="form-label small fw-semibold">Desde</label>
+                            <input type="date" class="form-control form-control-sm" id="vac_start_date" name="start_date"
+                                   value="{{ month_ym }}-01" required>
+                        </div>
+                        <div class="col-6">
+                            <label for="vac_end_date" class="form-label small fw-semibold">Hasta</label>
+                            <input type="date" class="form-control form-control-sm" id="vac_end_date" name="end_date"
+                                   value="{{ month_ym }}-01" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="vac_reason" class="form-label small fw-semibold">Motivo</label>
+                        <select class="form-select form-select-sm" id="vac_reason" name="reason">
+                            <option value="Vacaciones" selected>Vacaciones (V = 5 h/día)</option>
+                            <option value="Tiempo parcial">Tiempo parcial (definir horas en el rango)</option>
+                            <option value="Otro">Otro — No desea trabajar (0 h)</option>
+                            <option value="Permiso">Permiso / Licencia (L = 6 h/día)</option>
+                            <option value="Baja médica">Baja médica (L = 6 h/día)</option>
+                            <option value="Congreso / Formación">Congreso / Formación (L = 6 h/día)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3 d-none" id="modalPartTimeGroup">
+                        <label for="vac_part_time_hours" class="form-label small fw-semibold">
+                            Horas a trabajar en este rango *
+                        </label>
+                        <input type="number" min="6" max="150" step="6" class="form-control form-control-sm"
+                               id="vac_part_time_hours" name="part_time_hours" placeholder="Ej. 48">
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="vac_clear_draft"
+                               name="clear_draft_conflicts" checked>
+                        <label class="form-check-label small" for="vac_clear_draft">
+                            Retirar automáticamente turnos del borrador en esas fechas
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Floating Drag-Select Action Bar -->
+<div id="dragActionBar" class="d-none">
+    <form method="post" action="{{ url_for('planning.batch_cells') }}" id="dragActionForm"
+          class="py-2 px-3 d-flex flex-wrap align-items-center gap-2">
+        <input type="hidden" name="year" value="{{ year }}">
+        <input type="hidden" name="month" value="{{ month }}">
+        <input type="hidden" name="action" id="dragActionType" value="DL">
+        <div id="dragHiddenCells"></div>
+        <span class="fw-semibold small text-white me-2 tabular-nums" id="dragCountLabel">0 celda(s)</span>
+        <button type="submit" class="btn btn-sm btn-light fw-semibold"
+                onclick="document.getElementById('dragActionType').value='DL'">
+            Asignar Día Libre (0 h)
+        </button>
+        <button type="submit" class="btn btn-sm btn-outline-light"
+                onclick="document.getElementById('dragActionType').value='CLEAR'">
+            Vaciar celdas
+        </button>
+        <button type="button" class="btn btn-sm btn-link text-light text-decoration-none" id="dragCancelBtn">Cancelar</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.body.addEventListener("closeCellModal", function () {
+    const modalEl = document.getElementById("cellEditModal");
+    if (modalEl) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
+    if (window.htmx) {
+        window.htmx.trigger(document.body, "refreshAreaTables");
+    }
+});
+
+const batchAllBtn = document.getElementById("batchSelectAll");
+const batchClearBtn = document.getElementById("batchClearAll");
+if (batchAllBtn && batchClearBtn) {
+    batchAllBtn.addEventListener("click", function () {
+        document.querySelectorAll(".batch-doc-check").forEach((c) => { c.checked = true; });
+    });
+    batchClearBtn.addEventListener("click", function () {
+        document.querySelectorAll(".batch-doc-check").forEach((c) => { c.checked = false; });
+    });
+}
+
+// Part-time hours toggle in vacation modal
+const vacReason = document.getElementById("vac_reason");
+const modalPtGroup = document.getElementById("modalPartTimeGroup");
+const modalPtInput = document.getElementById("vac_part_time_hours");
+if (vacReason && modalPtGroup) {
+    const syncModalPt = () => {
+        const isPt = vacReason.value === "Tiempo parcial";
+        modalPtGroup.classList.toggle("d-none", !isPt);
+        modalPtInput.required = isPt;
+    };
+    vacReason.addEventListener("change", syncModalPt);
+    syncModalPt();
+}
+
+// Click-and-drag multi-day selection on the Planeamiento grid (event-delegated for HTMX swaps)
+(function () {
+    const table = document.querySelector(".schedule-grid");
+    const bar = document.getElementById("dragActionBar");
+    const hiddenBox = document.getElementById("dragHiddenCells");
+    const countLabel = document.getElementById("dragCountLabel");
+    const cancelBtn = document.getElementById("dragCancelBtn");
+    if (!table || !bar) return;
+
+    let isDragging = false;
+    let startPos = null;
+    let selectedCells = [];
+
+    function getRows() {
+        return Array.from(table.querySelectorAll("tbody tr"));
+    }
+
+    function cellCoords(td) {
+        const rows = getRows();
+        const tr = td.closest("tr");
+        const rowIdx = rows.indexOf(tr);
+        const rowCells = Array.from(tr.querySelectorAll("td.shift-cell-editable"));
+        const colIdx = rowCells.indexOf(td);
+        return { rowIdx, colIdx };
+    }
+
+    function clearSelection() {
+        selectedCells.forEach((td) => td.classList.remove("cell-drag-selected"));
+        selectedCells = [];
+        hiddenBox.innerHTML = "";
+        bar.classList.add("d-none");
+    }
+
+    function selectRect(a, b) {
+        const rows = getRows();
+        selectedCells.forEach((td) => td.classList.remove("cell-drag-selected"));
+        selectedCells = [];
+        const rMin = Math.min(a.rowIdx, b.rowIdx);
+        const rMax = Math.max(a.rowIdx, b.rowIdx);
+        const cMin = Math.min(a.colIdx, b.colIdx);
+        const cMax = Math.max(a.colIdx, b.colIdx);
+        for (let r = rMin; r <= rMax; r++) {
+            const rowCells = Array.from(rows[r].querySelectorAll("td.shift-cell-editable"));
+            for (let c = cMin; c <= cMax; c++) {
+                if (rowCells[c]) {
+                    rowCells[c].classList.add("cell-drag-selected");
+                    selectedCells.push(rowCells[c]);
+                }
+            }
+        }
+    }
+
+    table.addEventListener("mousedown", function (e) {
+        if (e.button !== 0) return;
+        const td = e.target.closest("td.shift-cell-editable");
+        if (!td || !table.contains(td)) return;
+        clearSelection();
+        isDragging = true;
+        startPos = cellCoords(td);
+        selectRect(startPos, startPos);
+        table.classList.add("drag-selecting");
+    });
+
+    table.addEventListener("mouseover", function (e) {
+        if (!isDragging || !startPos) return;
+        const td = e.target.closest("td.shift-cell-editable");
+        if (!td || !table.contains(td)) return;
+        selectRect(startPos, cellCoords(td));
+    });
+
+    document.addEventListener("mouseup", function () {
+        if (!isDragging) return;
+        isDragging = false;
+        table.classList.remove("drag-selecting");
+
+        if (selectedCells.length === 1) {
+            const td = selectedCells[0];
+            clearSelection();
+            const editUrl = td.dataset.editUrl;
+            if (editUrl) {
+                const modalBox = document.getElementById("cell-modal-content");
+                if (modalBox) {
+                    modalBox.innerHTML = '<div class="modal-body text-center py-4"><div class="spinner-border text-secondary" role="status"></div></div>';
+                }
+                htmx.ajax("GET", editUrl, { target: "#cell-modal-content", swap: "innerHTML" });
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("cellEditModal")).show();
+            }
+        } else if (selectedCells.length > 1) {
+            hiddenBox.innerHTML = "";
+            selectedCells.forEach((td) => {
+                const inp = document.createElement("input");
+                inp.type = "hidden";
+                inp.name = "cells";
+                inp.value = `${td.dataset.userId}:${td.dataset.date}`;
+                hiddenBox.appendChild(inp);
+            });
+            countLabel.textContent = `${selectedCells.length} día(s) seleccionados`;
+            bar.classList.remove("d-none");
+        }
+    });
+
+    if (cancelBtn) {
+        cancelBtn.addEventListener("click", clearSelection);
+    }
+})();
+
+{% if verified and compliance_report %}
+document.addEventListener("DOMContentLoaded", function () {
+    const verEl = document.getElementById("verificationReportModal");
+    if (verEl) {
+        new bootstrap.Modal(verEl).show();
+    }
+});
+{% endif %}
+</script>
+{% endblock %}

@@ -1,0 +1,12 @@
+<td id="doc-hours-{{ doc_id }}"
+    {% if oob %}hx-swap-oob="true"{% endif %}
+    class="text-center tabular-nums"
+    style="min-width: 82px; white-space: nowrap;">
+    {% if hours == target_hours %}
+    <span class="hours-pill hours-pill-ok">{{ hours }}/{{ target_hours }}h</span>
+    {% elif hours > target_hours %}
+    <span class="hours-pill hours-pill-over">{{ hours }}/{{ target_hours }}h</span>
+    {% else %}
+    <span class="hours-pill hours-pill-under">{{ hours }}/{{ target_hours }}h</span>
+    {% endif %}
+</td>

@@ -2,16 +2,16 @@
 {% block title %}Intercambios de Turno · Planificador de Turnos{% endblock %}
 
 {% block content %}
-<h3 class="mb-3 fw-bold"><i class="bi bi-arrow-left-right me-2 text-primary"></i>Intercambios de Turnos</h3>
+<h1 class="page-title mb-3">Intercambios de Turnos</h1>
 
 {% if is_admin_view %}
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-header bg-white py-3">
-        <h5 class="mb-0 fw-bold">Solicitudes pendientes de aprobación final ({{ pending_admin|length }})</h5>
+<div class="card mb-4">
+    <div class="card-header py-3">
+        <h6 class="mb-0 fw-semibold">Solicitudes pendientes de aprobación final ({{ pending_admin|length }})</h6>
     </div>
     <div class="table-responsive">
-        <table class="table align-middle mb-0">
-            <thead class="table-light">
+        <table class="table align-middle mb-0 small">
+            <thead>
                 <tr>
                     <th>Solicitante</th>
                     <th>Turno cedido</th>
@@ -26,45 +26,45 @@
                 {% set sw = item.swap %}
                 {% set val = item.validation %}
                 <tr>
-                    <td class="fw-semibold">{{ sw.requester.name }}</td>
-                    <td>
+                    <td class="fw-medium">{{ sw.requester.name }}</td>
+                    <td class="tabular-nums">
                         {{ sw.requester_date.strftime('%d/%m/%Y') }}
-                        <span class="badge bg-primary">{{ sw.requester_shift_code }}</span>
+                        <span class="shift-pill shift-pill-sm ms-1" data-code="{{ sw.requester_shift_code }}">{{ sw.requester_shift_code }}</span>
                     </td>
-                    <td class="fw-semibold">{{ sw.target.name }}</td>
-                    <td>
+                    <td class="fw-medium">{{ sw.target.name }}</td>
+                    <td class="tabular-nums">
                         {% if sw.target_date %}
                             {{ sw.target_date.strftime('%d/%m/%Y') }}
-                            <span class="badge bg-secondary">{{ sw.target_shift_code }}</span>
+                            <span class="shift-pill shift-pill-sm ms-1" data-code="{{ sw.target_shift_code }}">{{ sw.target_shift_code }}</span>
                         {% else %}
-                            <span class="text-muted small">Cesión de turno (sin intercambio)</span>
+                            <span class="text-muted">Cesión de turno (sin intercambio)</span>
                         {% endif %}
                     </td>
                     <td>
                         {% if val.errors %}
-                            <span class="badge bg-danger">Conflicto</span>
-                            <div class="small text-danger mt-1">{{ val.errors|join(' ') }}</div>
+                            <span class="status-chip text-danger border-danger-subtle bg-danger-subtle">Conflicto</span>
+                            <div class="text-danger mt-1">{{ val.errors|join(' ') }}</div>
                         {% elif val.warnings %}
-                            <span class="badge bg-warning text-dark">Aviso</span>
-                            <div class="small text-warning-emphasis mt-1">{{ val.warnings|join(' ') }}</div>
+                            <span class="status-chip status-chip-warn">Aviso</span>
+                            <div class="text-muted mt-1">{{ val.warnings|join(' ') }}</div>
                         {% else %}
-                            <span class="badge bg-success-subtle text-success-emphasis border">Sin conflictos</span>
+                            <span class="status-chip status-chip-ok">Sin conflictos</span>
                         {% endif %}
                         {% if sw.note %}
-                        <div class="small text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>{{ sw.note }}</div>
+                        <div class="text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>{{ sw.note }}</div>
                         {% endif %}
                     </td>
-                    <td class="text-end">
+                    <td class="text-end text-nowrap">
                         <form method="post" action="{{ url_for('swaps.admin_decision', swap_id=sw.id) }}" class="d-inline">
                             <input type="hidden" name="action" value="approve">
-                            <button type="submit" class="btn btn-success btn-sm" {% if val.errors %}disabled{% endif %}>
-                                <i class="bi bi-check-lg me-1"></i>Aprobar y aplicar
+                            <button type="submit" class="btn btn-publish btn-sm" {% if val.errors %}disabled{% endif %}>
+                                Aprobar y aplicar
                             </button>
                         </form>
                         <form method="post" action="{{ url_for('swaps.admin_decision', swap_id=sw.id) }}" class="d-inline">
                             <input type="hidden" name="action" value="reject">
-                            <button type="submit" class="btn btn-outline-danger btn-sm">
-                                <i class="bi bi-x-lg"></i> Rechazar
+                            <button type="submit" class="btn btn-outline-secondary btn-sm text-danger">
+                                Rechazar
                             </button>
                         </form>
                     </td>
@@ -81,13 +81,13 @@
     </div>
 </div>
 
-<div class="card border-0 shadow-sm">
-    <div class="card-header bg-white py-3">
-        <h6 class="mb-0 fw-bold">Historial reciente</h6>
+<div class="card">
+    <div class="card-header py-3">
+        <h6 class="mb-0 fw-semibold">Historial reciente</h6>
     </div>
     <div class="table-responsive">
-        <table class="table table-sm align-middle mb-0">
-            <thead class="table-light">
+        <table class="table table-sm align-middle mb-0 small tabular-nums">
+            <thead>
                 <tr>
                     <th>Solicitante</th>
                     <th>Turno</th>
@@ -110,7 +110,11 @@
                             Cesión directa
                         {% endif %}
                     </td>
-                    <td><span class="badge bg-{{ st[1] }}">{{ st[0] }}</span></td>
+                    <td>
+                        <span class="status-chip {% if st[1] == 'success' %}status-chip-ok{% elif st[1] == 'warning' %}status-chip-warn{% endif %}">
+                            {{ st[0] }}
+                        </span>
+                    </td>
                 </tr>
                 {% else %}
                 <tr>
@@ -125,15 +129,15 @@
 {% else %}
 <div class="row g-4">
     <div class="col-lg-5">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h6 class="mb-0 fw-bold">Proponer intercambio o cesión</h6>
+        <div class="card">
+            <div class="card-header py-3">
+                <h6 class="mb-0 fw-semibold">Proponer intercambio o cesión</h6>
             </div>
             <div class="card-body">
                 <form method="post" action="{{ url_for('swaps.create') }}">
                     <div class="mb-3">
-                        <label for="requester_assignment_id" class="form-label">Mi turno a ceder</label>
-                        <select class="form-select" id="requester_assignment_id" name="requester_assignment_id" required
+                        <label for="requester_assignment_id" class="form-label small fw-semibold">Mi turno a ceder</label>
+                        <select class="form-select form-select-sm" id="requester_assignment_id" name="requester_assignment_id" required
                                 hx-get="{{ url_for('swaps.preview_validation') }}"
                                 hx-target="#swap-validation-preview"
                                 hx-include="#target_id, #target_assignment_id">
@@ -148,8 +152,8 @@
                     </div>
 
                     <div class="mb-3">
-                        <label for="target_id" class="form-label">Colega</label>
-                        <select class="form-select" id="target_id" name="target_id" required
+                        <label for="target_id" class="form-label small fw-semibold">Colega</label>
+                        <select class="form-select form-select-sm" id="target_id" name="target_id" required
                                 hx-get="{{ url_for('swaps.colleague_shifts') }}"
                                 hx-target="#target_assignment_id"
                                 hx-swap="innerHTML">
@@ -161,8 +165,8 @@
                     </div>
 
                     <div class="mb-3">
-                        <label for="target_assignment_id" class="form-label">Turno del colega a cambio (opcional)</label>
-                        <select class="form-select" id="target_assignment_id" name="target_assignment_id"
+                        <label for="target_assignment_id" class="form-label small fw-semibold">Turno del colega a cambio (opcional)</label>
+                        <select class="form-select form-select-sm" id="target_assignment_id" name="target_assignment_id"
                                 hx-get="{{ url_for('swaps.preview_validation') }}"
                                 hx-target="#swap-validation-preview"
                                 hx-include="#requester_assignment_id, #target_id">
@@ -172,15 +176,15 @@
                     </div>
 
                     <div class="mb-3">
-                        <label for="note" class="form-label">Motivo / Nota (opcional)</label>
-                        <input type="text" class="form-control" id="note" name="note" maxlength="255"
+                        <label for="note" class="form-label small fw-semibold">Motivo / Nota (opcional)</label>
+                        <input type="text" class="form-control form-control-sm" id="note" name="note" maxlength="255"
                                placeholder="Ej. Compromiso familiar">
                     </div>
 
                     <div id="swap-validation-preview" class="mb-3"></div>
 
-                    <button type="submit" class="btn btn-primary w-100 fw-semibold">
-                        <i class="bi bi-send me-1"></i>Enviar solicitud
+                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                        Enviar solicitud
                     </button>
                 </form>
             </div>
@@ -188,13 +192,13 @@
     </div>
 
     <div class="col-lg-7">
-        <div class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white py-3">
-                <h6 class="mb-0 fw-bold">Solicitudes recibidas ({{ incoming|length }})</h6>
+        <div class="card mb-4">
+            <div class="card-header py-3">
+                <h6 class="mb-0 fw-semibold">Solicitudes recibidas ({{ incoming|length }})</h6>
             </div>
             <div class="table-responsive">
-                <table class="table align-middle mb-0">
-                    <thead class="table-light">
+                <table class="table align-middle mb-0 small tabular-nums">
+                    <thead>
                         <tr>
                             <th>De</th>
                             <th>Su turno</th>
@@ -208,7 +212,7 @@
                         {% set sw = item.swap %}
                         {% set val = item.validation %}
                         <tr>
-                            <td class="fw-semibold">{{ sw.requester.name }}</td>
+                            <td class="fw-medium">{{ sw.requester.name }}</td>
                             <td>{{ sw.requester_date.strftime('%d/%m/%Y') }} ({{ sw.requester_shift_code }})</td>
                             <td>
                                 {% if sw.target_date %}
@@ -219,26 +223,26 @@
                             </td>
                             <td>
                                 {% if val.errors %}
-                                    <span class="text-danger small">{{ val.errors|join(' ') }}</span>
+                                    <span class="text-danger">{{ val.errors|join(' ') }}</span>
                                 {% elif val.warnings %}
-                                    <span class="text-warning-emphasis small">{{ val.warnings|join(' ') }}</span>
+                                    <span class="text-muted">{{ val.warnings|join(' ') }}</span>
                                 {% else %}
-                                    <span class="badge bg-success-subtle text-success-emphasis border">Válido</span>
+                                    <span class="status-chip status-chip-ok">Válido</span>
                                 {% endif %}
                                 {% if sw.note %}
-                                <div class="small text-muted">{{ sw.note }}</div>
+                                <div class="text-muted">{{ sw.note }}</div>
                                 {% endif %}
                             </td>
-                            <td class="text-end">
+                            <td class="text-end text-nowrap">
                                 <form method="post" action="{{ url_for('swaps.peer_response', swap_id=sw.id) }}" class="d-inline">
                                     <input type="hidden" name="action" value="accept">
-                                    <button type="submit" class="btn btn-success btn-sm" {% if val.errors %}disabled{% endif %}>
+                                    <button type="submit" class="btn btn-publish btn-sm" {% if val.errors %}disabled{% endif %}>
                                         Aceptar
                                     </button>
                                 </form>
                                 <form method="post" action="{{ url_for('swaps.peer_response', swap_id=sw.id) }}" class="d-inline">
                                     <input type="hidden" name="action" value="reject">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm">Rechazar</button>
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm text-danger">Rechazar</button>
                                 </form>
                             </td>
                         </tr>
@@ -252,13 +256,13 @@
             </div>
         </div>
 
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h6 class="mb-0 fw-bold">Mis solicitudes enviadas</h6>
+        <div class="card">
+            <div class="card-header py-3">
+                <h6 class="mb-0 fw-semibold">Mis solicitudes enviadas</h6>
             </div>
             <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0">
-                    <thead class="table-light">
+                <table class="table table-sm align-middle mb-0 small tabular-nums">
+                    <thead>
                         <tr>
                             <th>Mi turno</th>
                             <th>Colega</th>
@@ -280,7 +284,11 @@
                                     Cesión directa
                                 {% endif %}
                             </td>
-                            <td><span class="badge bg-{{ st[1] }}">{{ st[0] }}</span></td>
+                            <td>
+                                <span class="status-chip {% if st[1] == 'success' %}status-chip-ok{% elif st[1] == 'warning' %}status-chip-warn{% endif %}">
+                                    {{ st[0] }}
+                                </span>
+                            </td>
                             <td class="text-end">
                                 {% if sw.status in ('PENDING_PEER', 'PENDING_ADMIN') %}
                                 <form method="post" action="{{ url_for('swaps.cancel', swap_id=sw.id) }}" class="d-inline">

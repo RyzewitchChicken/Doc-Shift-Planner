@@ -1,38 +1,80 @@
 <div class="modal-header">
-    <h5 class="modal-title">
-        <i class="bi bi-pencil-square me-2 text-primary"></i>
-        {{ doctor.name }} · {{ target_date.strftime('%d/%m/%Y') }}
+    <h5 class="modal-title fs-6 fw-semibold">
+        {{ doctor.name }} · <span class="text-muted fw-normal">{{ target_date.strftime('%d/%m/%Y') }}</span>
     </h5>
     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
 </div>
-<form hx-post="{{ url_for('dashboard.update_cell', user_id=doctor.id, date_str=date_str) }}"
+<form hx-post="{{ save_url }}"
       hx-target="#cell-{{ doctor.id }}-{{ date_str }}"
       hx-swap="outerHTML">
     <div class="modal-body">
-        <label class="form-label fw-semibold">Seleccionar turno</label>
-        <div class="d-grid gap-2 mb-3">
-            <label class="btn btn-outline-secondary text-start d-flex align-items-center gap-2">
-                <input type="radio" class="form-check-input m-0" name="shift_code" value=""
-                       {% if not selected_code %}checked{% endif %}
-                       hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
-                       hx-target="#cell-validation-box"
-                       hx-include="this">
-                <span><strong>Libre</strong> (sin turno asignado)</span>
-            </label>
+        <label class="section-label d-block mb-2">Seleccionar turno (Borrador)</label>
+        <div class="row g-2 mb-3">
+            <div class="col-6">
+                <label class="shift-option-tile">
+                    <input type="radio" class="form-check-input m-0" name="shift_code" value=""
+                           {% if not selected_code %}checked{% endif %}
+                           onchange="var s=document.getElementById('extra_shift_code_select');if(s)s.value='';"
+                           hx-get="{{ check_url }}"
+                           hx-target="#cell-validation-box"
+                           hx-include="this{% if allow_combo or selected_extra %}, #extra_shift_code_select{% endif %}">
+                    <span class="small"><strong>Sin asignar</strong> (vacío)</span>
+                </label>
+            </div>
+            <div class="col-6">
+                <label class="shift-option-tile"
+                       onmousedown="var r=this.querySelector('input[type=radio]');if(r)r.dataset.wasChecked=r.checked?'1':'0';">
+                    <input type="radio" class="form-check-input m-0" name="shift_code" value="DL"
+                           {% if selected_code == 'DL' %}checked{% endif %}
+                           onclick="if(this.dataset.wasChecked==='1'){this.dataset.wasChecked='0';var e=this.form.querySelector('input[name=shift_code][value=\'\']');if(e){e.checked=true;var s=document.getElementById('extra_shift_code_select');if(s)s.value='';htmx.trigger(e,'change');}}"
+                           onchange="var s=document.getElementById('extra_shift_code_select');if(s)s.value='';"
+                           hx-get="{{ check_url }}"
+                           hx-target="#cell-validation-box"
+                           hx-include="this{% if allow_combo or selected_extra %}, #extra_shift_code_select{% endif %}">
+                    <span class="dl-pill">DL</span>
+                    <span class="small"><strong>Día libre</strong> (0 h)</span>
+                </label>
+            </div>
             {% for s in ordered_shifts %}
-            <label class="btn btn-outline-secondary text-start d-flex align-items-center gap-2">
-                <input type="radio" class="form-check-input m-0" name="shift_code" value="{{ s.code }}"
-                       {% if selected_code == s.code %}checked{% endif %}
-                       hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
-                       hx-target="#cell-validation-box"
-                       hx-include="this">
-                <span class="shift-pill" style="background-color: {{ s.color }}; width: 24px; height: 24px; font-size: 0.75rem;">
-                    {{ s.code }}
-                </span>
-                <span><strong>{{ s.name }}</strong> ({{ s.start_time }} – {{ s.end_time }}, {{ s.hours }}h)</span>
-            </label>
+            <div class="col-6">
+                <label class="shift-option-tile"
+                       onmousedown="var r=this.querySelector('input[type=radio]');if(r)r.dataset.wasChecked=r.checked?'1':'0';">
+                    <input type="radio" class="form-check-input m-0" name="shift_code" value="{{ s.code }}"
+                           {% if selected_code == s.code %}checked{% endif %}
+                           onclick="if(this.dataset.wasChecked==='1'){this.dataset.wasChecked='0';var e=this.form.querySelector('input[name=shift_code][value=\'\']');if(e){e.checked=true;var s=document.getElementById('extra_shift_code_select');if(s)s.value='';htmx.trigger(e,'change');}}"
+                           onchange="if(!['CI','AC','UCI','AD','CN'].includes(this.value)){var s=document.getElementById('extra_shift_code_select');if(s)s.value='';}"
+                           hx-get="{{ check_url }}"
+                           hx-target="#cell-validation-box"
+                           hx-include="this{% if allow_combo or selected_extra %}, #extra_shift_code_select{% endif %}">
+                    <span class="shift-pill shift-pill-sm" data-code="{{ s.code }}">
+                        {{ s.code }}
+                    </span>
+                    <span class="text-truncate small">
+                        <strong>{{ s.name }}</strong> ({{ s.hours }}h)
+                    </span>
+                </label>
+            </div>
             {% endfor %}
         </div>
+
+        {% if allow_combo or selected_extra %}
+        <div class="mb-3">
+            <label for="extra_shift_code_select" class="form-label small fw-semibold mb-1">
+                Guardia Noche adicional mismo día (solo Tiempo parcial: Mañana + Noche = 18 h)
+            </label>
+            <select class="form-select form-select-sm" id="extra_shift_code_select" name="extra_shift_code"
+                    hx-get="{{ check_url }}"
+                    hx-target="#cell-validation-box"
+                    hx-include="[name='shift_code']:checked, this">
+                <option value="">Ninguna</option>
+                {% for ns in night_shifts %}
+                <option value="{{ ns.code }}" {% if selected_extra == ns.code %}selected{% endif %}>
+                    + {{ ns.code }} — {{ ns.name }} (+{{ ns.hours }} h)
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
 
         <div id="cell-validation-box">
             {% include "dashboard/_cell_validation.html" %}
@@ -41,14 +83,14 @@
         {% if show_force %}
         <div class="form-check mt-2 p-2 bg-danger-subtle rounded border border-danger-subtle">
             <input class="form-check-input ms-1 me-2" type="checkbox" name="force" value="1" id="forceCheck">
-            <label class="form-check-label text-danger fw-semibold" for="forceCheck">
+            <label class="form-check-label small text-danger fw-semibold" for="forceCheck">
                 Ignorar restricciones y guardar de todas formas
             </label>
         </div>
         {% endif %}
     </div>
     <div class="modal-footer">
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
-        <button type="submit" class="btn btn-primary fw-semibold">Guardar cambio</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Guardar en borrador</button>
     </div>
 </form>

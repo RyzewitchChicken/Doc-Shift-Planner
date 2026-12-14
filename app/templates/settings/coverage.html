@@ -1,62 +1,73 @@
 {% extends "base.html" %}
-{% block title %}Cobertura de Turnos · Planificador de Turnos{% endblock %}
+{% block title %}Turnos y Cobertura · Planificador de Turnos{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-lg-8">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h3 class="mb-0 fw-bold">
-                <i class="bi bi-sliders me-2 text-primary"></i>Cobertura Diaria por Turno
-            </h3>
-        </div>
-        <p class="text-muted">
-            Define cuántos médicos son necesarios en cada turno según el tipo de día.
-            El generador automático utilizará estos valores para planificar el mes.
-        </p>
+    <div class="col-lg-10">
+        <h1 class="page-title mb-3">Reglas de Cobertura y Turnos Oficiales</h1>
 
-        <div class="card border-0 shadow-sm">
-            <form method="post">
-                <div class="table-responsive">
-                    <table class="table align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Turno</th>
-                                <th>Horario</th>
-                                <th>Duración</th>
-                                <th style="width: 170px;">Médicos (L–V)</th>
-                                <th style="width: 190px;">Médicos (Finde / Festivo)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for s in shifts %}
-                            <tr>
-                                <td>
-                                    <span class="shift-pill me-2" style="background-color: {{ s.color }};">
-                                        {{ s.code }}
-                                    </span>
-                                    <strong>{{ s.name }}</strong>
-                                </td>
-                                <td>{{ s.start_time }} – {{ s.end_time }}</td>
-                                <td>{{ s.hours }} h</td>
-                                <td>
-                                    <input type="number" min="0" max="50" class="form-control form-control-sm"
-                                           name="weekday_{{ s.code }}" value="{{ s.weekday_required }}" required>
-                                </td>
-                                <td>
-                                    <input type="number" min="0" max="50" class="form-control form-control-sm"
-                                           name="weekend_{{ s.code }}" value="{{ s.weekend_holiday_required }}" required>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                <div class="card-footer bg-white d-flex justify-content-end py-3">
-                    <button type="submit" class="btn btn-primary fw-semibold">
-                        <i class="bi bi-check-lg me-1"></i>Guardar cobertura
-                    </button>
-                </div>
-            </form>
+        <div class="card mb-4">
+            <div class="card-header py-3">
+                <h6 class="mb-0 fw-semibold">Reglas activas del planificador automático</h6>
+            </div>
+            <div class="card-body">
+                <ul class="small text-muted mb-0 d-flex flex-column gap-2 ps-3">
+                    <li><strong class="text-dark">Meta mensual:</strong> Cada médico debe completar <strong class="text-dark">{{ monthly_target_hours }} horas</strong> al mes (o las horas definidas en rango <em>Tiempo parcial</em>).</li>
+                    <li><strong class="text-dark">Mínimo diario (Lunes a Domingo):</strong> Mínimo <strong class="text-dark">{{ min_doctors_mon_sat }} médicos</strong> por día (sin máximo), cubriendo siempre al menos <strong class="text-dark">3 Guardias Día</strong> (GD, GD1, GD2) y <strong class="text-dark">2 Guardias Noche</strong> (GN, GN1, GN2).</li>
+                    <li><strong class="text-dark">Turnos de mañana (Lunes a Sábado no festivos):</strong> Cubrir siempre <strong class="text-dark">CI, AC y UCI</strong> (6 h). El turno <strong class="text-dark">CN</strong> (6 h) es obligatorio de lunes a viernes no festivos (mínimo 1 médico) y nunca se programa sábados, domingos ni festivos. El turno <strong class="text-dark">AD</strong> se distribuye máximo <strong class="text-dark">1 turno por semana</strong> por médico.</li>
+                    <li><strong class="text-dark">Vacaciones y complemento de horas:</strong> Todo médico con vacaciones debe tener un turno laboral el <strong class="text-dark">día previo</strong> al inicio y el <strong class="text-dark">día posterior</strong> al fin de sus vacaciones (cuando corresponda al mes), y nunca se asigna <strong class="text-dark">Guardia Noche (GN*)</strong> el día previo al inicio de vacaciones. Si en <em>Vacaciones</em> o <em>Tiempo parcial</em> faltan horas para alcanzar su meta, se añade un turno de mañana adicional (<strong class="text-dark">UCI, AC, CI, AD o CN</strong>, máx. 2 médicos/día por turno) y se refleja en la columna <em>Horas</em>.</li>
+                    <li><strong class="text-dark">Domingos y días festivos:</strong> Mínimo 3 Guardias Día y 2 Guardias Noche rotando entre médicos (sin repetir al mismo médico todos los domingos). Solo se cubren guardias GD*/GN* (no se programan turnos de mañana).</li>
+                    <li><strong class="text-dark">Guardia Día seguida de Guardia Noche:</strong> Toda Guardia Día (<strong class="text-dark">GD, GD1, GD2</strong>) debe ir seguida de una Guardia Noche (<strong class="text-dark">GN, GN1, GN2</strong>) al día siguiente, incluyendo médicos en <em>Tiempo parcial</em> y asignaciones por grupo (salvo restricción sin guardias nocturnas).</li>
+                    <li><strong class="text-dark">Distribución semanal y espaciamiento:</strong> Se busca asignar máximo <strong class="text-dark">1 Guardia Día (GD*)</strong> y <strong class="text-dark">1 Guardia Noche (GN*)</strong> por semana por médico (salvo <em>Tiempo parcial</em>, cupos fijos o necesidad de cobertura mínima diaria), y evitar rachas largas de días libres consecutivos.</li>
+                    <li><strong class="text-dark">Descanso post-guardia nocturna y Tiempo parcial:</strong> Después de una Guardia Noche (GN, GN1, GN2) es obligatorio descansar <strong class="text-dark">al menos 2 días libres</strong> y se procura otorgar <strong class="text-dark">3 días libres</strong> como óptimo siempre que sea posible. La combinación <strong class="text-dark">Mañana + Noche (18 h)</strong> en el mismo día aplica únicamente para médicos en rango de <em>Tiempo parcial</em> (solo en días no festivos ni domingos, priorizando GD*/GN* y usando Mañana + Noche solo para completar sus horas); el resto de días fuera del rango de <em>Tiempo parcial</em> quedan bloqueados sin trabajo (<strong class="text-dark">DL · 0 h</strong>).</li>
+                    <li><strong class="text-dark">Festivos (F = 6 h):</strong> Se contabiliza 6 h únicamente a los médicos que <strong class="text-dark">no trabajan</strong> ese día festivo (0 h en Tiempo parcial).</li>
+                    <li><strong class="text-dark">Cumpleaños (O), Vacaciones (V), Licencias (L), Día Libre / Otro (DL):</strong> Cumpleaños suma <strong class="text-dark">6 h (O)</strong> (0 h en Tiempo parcial); Vacaciones suman <strong class="text-dark">5 h/día (V)</strong>; Licencias suman <strong class="text-dark">6 h/día (L)</strong>; Día libre / Otro cuenta <strong class="text-dark">0 h (DL)</strong>.</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header py-3">
+                <h6 class="mb-0 fw-semibold">Catálogo oficial de turnos y créditos horarios</h6>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0 small tabular-nums">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Nombre</th>
+                            <th>Horario</th>
+                            <th>Horas contadas</th>
+                            <th>Aplicación</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in shifts %}
+                        <tr>
+                            <td>
+                                <span class="shift-pill" data-code="{{ s.code }}">
+                                    {{ s.code }}
+                                </span>
+                            </td>
+                            <td class="fw-medium">{{ s.name }}</td>
+                            <td class="text-muted">{{ s.start_time }} – {{ s.end_time }}</td>
+                            <td><strong>{{ s.hours }} h</strong></td>
+                            <td class="text-muted">
+                                {% if s.code in ('GD', 'GD1', 'GD2') %}Guardia de día (Lunes a Domingo; mín. 3/día){% endif %}
+                                {% if s.code in ('GN', 'GN1', 'GN2') %}Guardia de noche (Lunes a Domingo; mín. 2/día; descanso obligatorio mín. 2 días / óptimo 3 días){% endif %}
+                                {% if s.code in ('CI', 'AC', 'UCI', 'AD') %}Turno de mañana (Lunes a Sábado){% endif %}
+                                {% if s.code == 'CN' %}Turno de mañana (solo Lunes a Viernes){% endif %}
+                                {% if s.code == 'F' %}Festivo no laborado (6 h solo para quien no trabaja ese día){% endif %}
+                                {% if s.code == 'O' %}Onomástico / Cumpleaños (sin trabajo; 0 h en Tiempo parcial){% endif %}
+                                {% if s.code == 'V' %}Vacaciones (sin trabajo){% endif %}
+                                {% if s.code == 'L' %}Licencia / Permiso (sin trabajo){% endif %}
+                                {% if s.code == 'DL' %}Día libre / Otro (sin trabajo, 0 h){% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </div>

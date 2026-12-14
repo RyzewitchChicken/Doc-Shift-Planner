@@ -1,9 +1,11 @@
 import os
 from flask import Flask
 from flask_login import LoginManager
+from sqlalchemy import text
 
 from app.config import Config
-from app.models import ShiftTypeConfig, User, db
+from app.models import ShiftTypeConfig, User, db, ensure_doctor_restrictions
+from app.scheduling.constants import OFFICIAL_SHIFT_DEFS
 
 login_manager = LoginManager()
 login_manager.login_view = "auth.login"
@@ -17,52 +19,18 @@ def load_user(user_id: str):
 
 
 def seed_defaults() -> None:
-    """Insert default shift types and initial admin user if missing."""
-    default_shifts = [
-        {
-            "code": "M",
-            "name": "Mañana",
-            "start_time": "08:00",
-            "end_time": "14:00",
-            "hours": 6,
-            "weekday_required": 1,
-            "weekend_holiday_required": 0,
-            "color": "#0d6efd",
-        },
-        {
-            "code": "T",
-            "name": "Tarde",
-            "start_time": "14:00",
-            "end_time": "20:00",
-            "hours": 6,
-            "weekday_required": 1,
-            "weekend_holiday_required": 0,
-            "color": "#fd7e14",
-        },
-        {
-            "code": "D",
-            "name": "Día",
-            "start_time": "08:00",
-            "end_time": "20:00",
-            "hours": 12,
-            "weekday_required": 0,
-            "weekend_holiday_required": 1,
-            "color": "#198754",
-        },
-        {
-            "code": "N",
-            "name": "Noche",
-            "start_time": "20:00",
-            "end_time": "08:00",
-            "hours": 12,
-            "weekday_required": 1,
-            "weekend_holiday_required": 1,
-            "color": "#6f42c1",
-        },
-    ]
-
-    for item in default_shifts:
-        if not db.session.get(ShiftTypeConfig, item["code"]):
+    """Upsert official shift types, ensure doctor restriction defaults, and create initial admin."""
+    for item in OFFICIAL_SHIFT_DEFS:
+        existing = db.session.get(ShiftTypeConfig, item["code"])
+        if existing:
+            existing.name = item["name"]
+            existing.start_time = item["start_time"]
+            existing.end_time = item["end_time"]
+            existing.hours = item["hours"]
+            existing.weekday_required = item["weekday_required"]
+            existing.weekend_holiday_required = item["weekend_holiday_required"]
+            existing.color = item["color"]
+        else:
             db.session.add(ShiftTypeConfig(**item))
 
     admin_exists = User.query.filter_by(role="admin").first()
@@ -76,7 +44,53 @@ def seed_defaults() -> None:
         admin.set_password("admin123")
         db.session.add(admin)
 
+    for doc in User.query.filter_by(role="doctor").all():
+        ensure_doctor_restrictions(doc)
+
     db.session.commit()
+
+
+def ensure_schema_updates() -> None:
+    """Idempotently add new columns to existing SQLite tables without losing data."""
+    with db.engine.begin() as conn:
+        rule_cols = {
+            row[1] for row in conn.execute(text("PRAGMA table_info(doctor_profile_rule)")).fetchall()
+        }
+        if rule_cols and "morning_only" not in rule_cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE doctor_profile_rule "
+                    "ADD COLUMN morning_only BOOLEAN NOT NULL DEFAULT 0"
+                )
+            )
+        if rule_cols and "guard_target_days" not in rule_cols:
+            conn.execute(
+                text("ALTER TABLE doctor_profile_rule ADD COLUMN guard_target_days INTEGER")
+            )
+
+        quota_cols = {
+            row[1] for row in conn.execute(text("PRAGMA table_info(doctor_shift_quota)")).fetchall()
+        }
+        if quota_cols and "allowed_weekdays" not in quota_cols:
+            conn.execute(
+                text("ALTER TABLE doctor_shift_quota ADD COLUMN allowed_weekdays VARCHAR(32)")
+            )
+
+        for tbl in ("draft_shift_assignment", "shift_assignment"):
+            cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({tbl})")).fetchall()}
+            if cols and "extra_shift_code" not in cols:
+                conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN extra_shift_code VARCHAR(8)"))
+            if tbl == "draft_shift_assignment" and cols:
+                if "batch_group_id" not in cols:
+                    conn.execute(text("ALTER TABLE draft_shift_assignment ADD COLUMN batch_group_id VARCHAR(40)"))
+                if "batch_weekdays" not in cols:
+                    conn.execute(text("ALTER TABLE draft_shift_assignment ADD COLUMN batch_weekdays VARCHAR(32)"))
+
+        unavail_cols = {
+            row[1] for row in conn.execute(text("PRAGMA table_info(unavailability)")).fetchall()
+        }
+        if unavail_cols and "part_time_hours" not in unavail_cols:
+            conn.execute(text("ALTER TABLE unavailability ADD COLUMN part_time_hours INTEGER"))
 
 
 def create_app(test_config: dict | None = None) -> Flask:
@@ -93,17 +107,20 @@ def create_app(test_config: dict | None = None) -> Flask:
     from app.routes.auth import auth_bp
     from app.routes.dashboard import dashboard_bp
     from app.routes.doctors import doctors_bp
+    from app.routes.planning import planning_bp
     from app.routes.settings import settings_bp
     from app.routes.swaps import swaps_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(doctors_bp)
+    app.register_blueprint(planning_bp)
     app.register_blueprint(settings_bp)
     app.register_blueprint(swaps_bp)
 
     with app.app_context():
         db.create_all()
+        ensure_schema_updates()
         seed_defaults()
 
     return app

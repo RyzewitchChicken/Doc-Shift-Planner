@@ -5,7 +5,10 @@ from flask_login import current_user, login_required
 
 from app.models import ShiftAssignment, ShiftTypeConfig, SwapRequest, User, db
 from app.routes.utils import admin_required
+from app.scheduling.constants import ALL_WORK_SHIFTS, LEGACY_WORK_SHIFTS
 from app.scheduling.rules import validate_swap, validate_swap_proposal
+
+SWAPPABLE_CODES = ALL_WORK_SHIFTS + LEGACY_WORK_SHIFTS
 
 swaps_bp = Blueprint("swaps", __name__)
 
@@ -53,6 +56,7 @@ def index():
         ShiftAssignment.query.filter(
             ShiftAssignment.user_id == current_user.id,
             ShiftAssignment.date >= month_start,
+            ShiftAssignment.shift_code.in_(SWAPPABLE_CODES),
         )
         .order_by(ShiftAssignment.date.asc())
         .all()
@@ -114,6 +118,7 @@ def colleague_shifts():
             ShiftAssignment.query.filter(
                 ShiftAssignment.user_id == target_id,
                 ShiftAssignment.date >= month_start,
+                ShiftAssignment.shift_code.in_(SWAPPABLE_CODES),
             )
             .order_by(ShiftAssignment.date.asc())
             .all()

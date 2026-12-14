@@ -1,0 +1,6 @@
+<td id="daily-count-{{ day_iso }}"
+    {% if oob %}hx-swap-oob="true"{% endif %}
+    class="small fw-semibold {% if miss %}text-danger{% else %}text-success{% endif %}"
+    title="{% if miss %}Falta: {{ miss|join(', ') }}{% else %}Cobertura completa{% endif %}">
+    {{ cnt }}
+</td>

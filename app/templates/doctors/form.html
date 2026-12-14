@@ -3,77 +3,217 @@
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-lg-7">
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h5 class="mb-0 fw-bold">
-                    <i class="bi bi-person-badge me-2 text-primary"></i>
-                    {{ "Editar médico" if doctor else "Registrar nuevo médico" }}
-                </h5>
+    <div class="col-lg-10">
+        <div class="card">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h1 class="page-title fs-5">
+                    {{ "Editar médico y restricciones" if doctor else "Registrar nuevo médico y restricciones" }}
+                </h1>
+                <span class="status-chip">Meta mensual: 150 h</span>
             </div>
             <div class="card-body p-4">
                 <form method="post">
-                    <div class="row g-3">
+                    <input type="hidden" name="restrictions_submitted" value="1">
+
+                    <div class="section-label mb-2">Datos básicos</div>
+                    <div class="row g-3 mb-4">
                         <div class="col-md-6">
-                            <label for="name" class="form-label">Nombre completo</label>
-                            <input type="text" class="form-control" id="name" name="name"
+                            <label for="name" class="form-label small fw-semibold">Nombre completo</label>
+                            <input type="text" class="form-control form-control-sm" id="name" name="name"
                                    value="{{ doctor.name if doctor else '' }}" placeholder="Dra. Laura Gómez" required>
                         </div>
                         <div class="col-md-6">
-                            <label for="email" class="form-label">Correo electrónico</label>
-                            <input type="email" class="form-control" id="email" name="email"
+                            <label for="email" class="form-label small fw-semibold">Correo electrónico</label>
+                            <input type="email" class="form-control form-control-sm" id="email" name="email"
                                    value="{{ doctor.email if doctor else '' }}" placeholder="laura@hospital.local" required>
                         </div>
                         <div class="col-md-6">
-                            <label for="password" class="form-label">
+                            <label for="password" class="form-label small fw-semibold">
                                 {{ "Nueva contraseña (opcional)" if doctor else "Contraseña inicial" }}
                             </label>
-                            <input type="password" class="form-control" id="password" name="password"
+                            <input type="password" class="form-control form-control-sm" id="password" name="password"
                                    {% if not doctor %}required{% endif %}>
                         </div>
                         <div class="col-md-6">
-                            <label for="birth_date" class="form-label">Fecha de nacimiento</label>
-                            <input type="date" class="form-control" id="birth_date" name="birth_date"
+                            <label for="birth_date" class="form-label small fw-semibold">Fecha de nacimiento (Onomástico O = 6 h)</label>
+                            <input type="date" class="form-control form-control-sm" id="birth_date" name="birth_date"
                                    value="{{ doctor.birth_date.isoformat() if doctor and doctor.birth_date else '' }}">
                         </div>
                     </div>
 
-                    <hr class="my-4">
-                    <h6 class="fw-semibold mb-3">Restricciones y estado</h6>
+                    <hr class="my-4 border-light-subtle">
+                    <div class="section-label mb-3">Restricciones del médico</div>
 
-                    <div class="form-check form-switch mb-2">
-                        <input class="form-check-input" type="checkbox" id="weekday_only" name="weekday_only"
-                               {% if doctor and doctor.weekday_only %}checked{% endif %}>
-                        <label class="form-check-label" for="weekday_only">
-                            Solo días laborables (no trabaja fines de semana ni festivos)
-                        </label>
+                    <!-- 1. Workdays rounded clickable buttons -->
+                    <div class="mb-4">
+                        <label class="form-label small fw-semibold d-block mb-2">Días de la semana permitidos</label>
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <input type="checkbox" class="btn-check" id="whole_week_btn" name="whole_week" value="1"
+                                   autocomplete="off" {% if whole_week %}checked{% endif %}>
+                            <label class="btn btn-outline-secondary pill-toggle-label" for="whole_week_btn">
+                                Toda la semana
+                            </label>
+
+                            <span class="text-muted small mx-1">|</span>
+
+                            {% for day_idx, day_label in weekday_labels %}
+                            <input type="checkbox" class="btn-check weekday-pill" id="wd_{{ day_idx }}"
+                                   name="weekdays" value="{{ day_idx }}" autocomplete="off"
+                                   {% if day_idx in allowed_days %}checked{% endif %}>
+                            <label class="btn btn-outline-secondary pill-toggle-label" for="wd_{{ day_idx }}">
+                                {{ day_label }}
+                            </label>
+                            {% endfor %}
+                        </div>
+                        <div class="form-text">
+                            Haz clic en <strong>Toda la semana</strong> o selecciona los días específicos permitidos.
+                        </div>
                     </div>
-                    <div class="form-check form-switch mb-2">
-                        <input class="form-check-input" type="checkbox" id="no_holidays" name="no_holidays"
-                               {% if doctor and doctor.no_holidays %}checked{% endif %}>
-                        <label class="form-check-label" for="no_holidays">
-                            No trabaja en días festivos
-                        </label>
+
+                    <!-- 2. Holidays & Morning-Only combinable toggles -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold d-block mb-2">Trabajo en días festivos</label>
+                            <div class="d-flex flex-wrap gap-2">
+                                <input type="radio" class="btn-check" name="works_holidays" id="hol_yes" value="1"
+                                       autocomplete="off" {% if works_holidays %}checked{% endif %}>
+                                <label class="btn btn-outline-secondary pill-toggle-label" for="hol_yes">
+                                    Trabaja en festivos
+                                </label>
+
+                                <input type="radio" class="btn-check" name="works_holidays" id="hol_no" value="0"
+                                       autocomplete="off" {% if not works_holidays %}checked{% endif %}>
+                                <label class="btn btn-outline-secondary pill-toggle-label" for="hol_no">
+                                    No trabaja en festivos
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold d-block mb-2">Modalidad de mañanas (combinable)</label>
+                            <input type="checkbox" class="btn-check" id="morning_only_btn" name="morning_only" value="1"
+                                   autocomplete="off" {% if morning_only %}checked{% endif %}>
+                            <label class="btn btn-outline-secondary pill-toggle-label" for="morning_only_btn">
+                                Solo mañanas (o resto en mañanas)
+                            </label>
+                            <div class="form-text">
+                                Úsalo solo o combinado (ej. habilita <strong>GD = 6 días</strong> y deja el resto en mañanas).
+                            </div>
+                        </div>
                     </div>
-                    <div class="form-check form-switch mb-2">
-                        <input class="form-check-input" type="checkbox" id="no_birthday" name="no_birthday"
-                               {% if not doctor or doctor.no_birthday %}checked{% endif %}>
-                        <label class="form-check-label" for="no_birthday">
-                            No trabaja el día de su cumpleaños
-                        </label>
+
+                    <!-- 3. Shift types + target days + per-shift specific weekdays -->
+                    <div class="mb-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                            <label class="form-label small fw-semibold mb-0">
+                                Turnos permitidos, días fijos al mes y días de semana por turno
+                            </label>
+                            <span id="configuredHoursBadge" class="status-chip">
+                                Horas fijas configuradas: 0 / 150 h
+                            </span>
+                        </div>
+                        <div class="shift-quota-pill active mb-3">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <div>
+                                    <label for="guard_target_days" class="small fw-semibold mb-0">
+                                        Días totales de guardias (GD* / GN*)
+                                    </label>
+                                    <div class="text-muted" style="font-size: 0.74rem;">
+                                        Opcional. Se distribuirán estos días entre todas las guardias GD/GD1/GD2 y GN/GN1/GN2 que estén activas.
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center gap-1" style="width: 140px;">
+                                    <label for="guard_target_days" class="small text-muted mb-0">Días:</label>
+                                    <input type="number" min="0" max="31"
+                                           class="form-control form-control-sm tabular-nums"
+                                           id="guard_target_days" name="guard_target_days"
+                                           value="{{ guard_target_days }}" placeholder="Auto">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            {% for s in work_shifts %}
+                            {% set q = quotas_map.get(s.code) %}
+                            {% set is_enabled = q.can_work if q else True %}
+                            {% set t_days = q.target_days if (q and q.target_days) else '' %}
+                            {% set s_days_set = q.allowed_weekdays_set if q else None %}
+                            {% set is_morning = s.code in work_morning_shifts %}
+                            <div class="col-md-6">
+                                <div class="shift-quota-pill {% if is_enabled %}active{% endif %}"
+                                     data-shift-card="{{ s.code }}">
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <input type="checkbox" class="btn-check shift-enable-toggle"
+                                                   id="shift_enabled_{{ s.code }}" name="shift_enabled_{{ s.code }}"
+                                                   value="1" data-code="{{ s.code }}" data-hours="{{ s.hours }}"
+                                                   data-is-morning="{{ '1' if is_morning else '0' }}"
+                                                   autocomplete="off" {% if is_enabled %}checked{% endif %}>
+                                            <label class="btn btn-outline-secondary pill-toggle-label py-1 px-3"
+                                                   for="shift_enabled_{{ s.code }}">
+                                                {{ s.code }}
+                                            </label>
+                                            <div class="small">
+                                                <div class="fw-semibold">{{ s.name }}</div>
+                                                <div class="text-muted" style="font-size: 0.74rem;">
+                                                    {{ s.hours }} h{% if s.code == 'AD' %} · <span class="fw-semibold text-dark">Máx. 1/sem.</span>{% endif %}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1" style="width: 112px;">
+                                            <label for="shift_days_{{ s.code }}" class="small text-muted mb-0">Días:</label>
+                                            <input type="number" min="0" max="31"
+                                                   class="form-control form-control-sm shift-days-input"
+                                                   id="shift_days_{{ s.code }}" name="shift_days_{{ s.code }}"
+                                                   value="{{ t_days }}" placeholder="Auto"
+                                                   data-code="{{ s.code }}" data-hours="{{ s.hours }}"
+                                                   {% if not is_enabled %}disabled{% endif %}>
+                                        </div>
+                                    </div>
+                                    <!-- Per-shift weekday mini-pills -->
+                                    <div class="mt-2 pt-2 border-top d-flex flex-wrap align-items-center gap-1">
+                                        <span class="small text-muted me-1" style="font-size: 0.72rem;">Solo en:</span>
+                                        <input type="checkbox" class="btn-check shift-all-days-toggle"
+                                               id="shift_all_days_{{ s.code }}" name="shift_all_days_{{ s.code }}"
+                                               value="1" data-code="{{ s.code }}" autocomplete="off"
+                                               {% if s_days_set is none %}checked{% endif %}
+                                               {% if not is_enabled %}disabled{% endif %}>
+                                        <label class="btn btn-outline-secondary mini-pill-label"
+                                               for="shift_all_days_{{ s.code }}">Todos</label>
+
+                                        {% for day_idx, day_init in weekday_initials %}
+                                            {% if not is_morning or day_idx < 6 %}
+                                            <input type="checkbox" class="btn-check shift-wd-pill"
+                                                   id="swd_{{ s.code }}_{{ day_idx }}"
+                                                   name="shift_weekdays_{{ s.code }}" value="{{ day_idx }}"
+                                                   data-code="{{ s.code }}" autocomplete="off"
+                                                   {% if s_days_set is not none and day_idx in s_days_set %}checked{% endif %}
+                                                   {% if not is_enabled %}disabled{% endif %}>
+                                            <label class="btn btn-outline-secondary mini-pill-label"
+                                                   for="swd_{{ s.code }}_{{ day_idx }}">{{ day_init }}</label>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <div class="form-text mt-2">
+                            Activa los turnos permitidos. Puedes combinar <strong>Días</strong> fijos, días de la semana específicos por turno
+                            (ej. <em>UCI solo Mié</em>) y <strong>Solo mañanas (o resto en mañanas)</strong> hasta completar las <strong>150 h</strong>.
+                        </div>
                     </div>
+
                     <div class="form-check form-switch mb-4">
                         <input class="form-check-input" type="checkbox" id="is_active_doctor" name="is_active_doctor"
                                {% if not doctor or doctor.is_active_doctor %}checked{% endif %}>
-                        <label class="form-check-label" for="is_active_doctor">
+                        <label class="form-check-label small" for="is_active_doctor">
                             Médico activo en el planificador mensual
                         </label>
                     </div>
 
                     <div class="d-flex justify-content-end gap-2">
-                        <a href="{{ url_for('doctors.list_doctors') }}" class="btn btn-light">Cancelar</a>
-                        <button type="submit" class="btn btn-primary fw-semibold">
-                            <i class="bi bi-check-lg me-1"></i>Guardar
+                        <a href="{{ url_for('doctors.list_doctors') }}" class="btn btn-outline-secondary btn-sm">Cancelar</a>
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            Guardar médico y restricciones
                         </button>
                     </div>
                 </form>
@@ -81,4 +221,118 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const wholeWeekBtn = document.getElementById("whole_week_btn");
+    const weekdayPills = Array.from(document.querySelectorAll(".weekday-pill"));
+
+    wholeWeekBtn.addEventListener("change", function () {
+        if (wholeWeekBtn.checked) {
+            weekdayPills.forEach((cb) => { cb.checked = true; });
+        }
+    });
+
+    weekdayPills.forEach((cb) => {
+        cb.addEventListener("change", function () {
+            wholeWeekBtn.checked = weekdayPills.every((item) => item.checked);
+        });
+    });
+
+    const enableToggles = Array.from(document.querySelectorAll(".shift-enable-toggle"));
+    const daysInputs = Array.from(document.querySelectorAll(".shift-days-input"));
+    const hoursBadge = document.getElementById("configuredHoursBadge");
+    const morningOnlyBtn = document.getElementById("morning_only_btn");
+    const guardTargetInput = document.getElementById("guard_target_days");
+
+    // Per-shift "Todos" vs individual weekday mini-pills sync
+    document.querySelectorAll(".shift-all-days-toggle").forEach((allToggle) => {
+        const code = allToggle.dataset.code;
+        const miniPills = Array.from(document.querySelectorAll(`.shift-wd-pill[data-code="${code}"]`));
+        allToggle.addEventListener("change", function () {
+            if (allToggle.checked) {
+                miniPills.forEach((p) => { p.checked = false; });
+            } else if (!miniPills.some((p) => p.checked)) {
+                allToggle.checked = true;
+            }
+        });
+        miniPills.forEach((p) => {
+            p.addEventListener("change", function () {
+                const anyChecked = miniPills.some((item) => item.checked);
+                allToggle.checked = !anyChecked;
+            });
+        });
+    });
+
+    morningOnlyBtn.addEventListener("change", function () {
+        if (morningOnlyBtn.checked) {
+            const hasGuardPool = parseInt((guardTargetInput && guardTargetInput.value) || "0", 10) > 0;
+            enableToggles.forEach((toggle) => {
+                if (toggle.dataset.isMorning === "0" && !hasGuardPool) {
+                    const code = toggle.dataset.code;
+                    const daysVal = parseInt(document.getElementById(`shift_days_${code}`).value || "0", 10);
+                    const hasSpecific = Array.from(document.querySelectorAll(`.shift-wd-pill[data-code="${code}"]`))
+                        .some((p) => p.checked);
+                    if (!daysVal && !hasSpecific) {
+                        toggle.checked = false;
+                    }
+                }
+            });
+            updateHoursSummary();
+        }
+    });
+
+    function updateHoursSummary() {
+        let morningHours = 0;
+        let guardIndDays = 0;
+        let anyGuardEnabled = false;
+        enableToggles.forEach((toggle) => {
+            const code = toggle.dataset.code;
+            const hours = parseInt(toggle.dataset.hours || "0", 10);
+            const card = document.querySelector(`[data-shift-card="${code}"]`);
+            const input = document.getElementById(`shift_days_${code}`);
+            const allToggle = document.getElementById(`shift_all_days_${code}`);
+            const miniPills = document.querySelectorAll(`.shift-wd-pill[data-code="${code}"]`);
+
+            if (toggle.checked) {
+                card.classList.add("active");
+                input.disabled = false;
+                if (allToggle) allToggle.disabled = false;
+                miniPills.forEach((p) => { p.disabled = false; });
+                if (toggle.dataset.isMorning === "0") {
+                    anyGuardEnabled = true;
+                }
+                const days = parseInt(input.value || "0", 10);
+                if (days > 0) {
+                    if (toggle.dataset.isMorning === "0") {
+                        guardIndDays += days;
+                    } else {
+                        morningHours += days * hours;
+                    }
+                }
+            } else {
+                card.classList.remove("active");
+                input.disabled = true;
+                if (allToggle) allToggle.disabled = true;
+                miniPills.forEach((p) => { p.disabled = true; });
+            }
+        });
+        const guardPoolDays = anyGuardEnabled
+            ? parseInt((guardTargetInput && guardTargetInput.value) || "0", 10)
+            : 0;
+        const total = morningHours + Math.max(guardIndDays, guardPoolDays > 0 ? guardPoolDays : 0) * 12;
+        hoursBadge.textContent = `Horas fijas configuradas: ${total} / 150 h`;
+        hoursBadge.className = total > 150
+            ? "hours-pill hours-pill-over"
+            : "status-chip";
+    }
+
+    enableToggles.forEach((t) => t.addEventListener("change", updateHoursSummary));
+    daysInputs.forEach((inp) => inp.addEventListener("input", updateHoursSummary));
+    if (guardTargetInput) guardTargetInput.addEventListener("input", updateHoursSummary);
+    updateHoursSummary();
+});
+</script>
 {% endblock %}

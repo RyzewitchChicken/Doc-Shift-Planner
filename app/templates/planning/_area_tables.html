@@ -1,0 +1,89 @@
+<div id="planning-area-tables"
+     class="mt-4"
+     hx-get="{{ url_for('planning.area_tables_fragment', year=year, month=month) }}"
+     hx-trigger="refreshAreaTables from:body"
+     hx-swap="outerHTML">
+    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+        <span class="section-label">Resumen por área (Borrador)</span>
+        <span class="text-muted small">{{ month_name }} {{ year }} · Datos del borrador actual</span>
+    </div>
+
+    {% for tbl in area_tables %}
+    <div class="card mb-3" id="area-table-{{ tbl.key }}">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center flex-wrap gap-2">
+                <h6 class="mb-0 fw-semibold">{{ tbl.title }}</h6>
+                <div class="d-flex flex-wrap gap-1">
+                    {% for code in tbl.codes %}
+                    <span class="shift-pill" data-code="{{ code }}">{{ code }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            <span class="text-muted small tabular-nums">
+                {{ tbl.unique_doctors_count }} médico(s) · {{ tbl.total_assignments }} turno(s)
+            </span>
+        </div>
+        {% if tbl.doctor_rows %}
+        <div class="schedule-table-wrapper area-grid-wrapper">
+            <table class="table schedule-grid">
+                <thead>
+                    <tr>
+                        <th class="sticky-col">Médico</th>
+                        <th style="min-width: 68px;">Turnos</th>
+                        {% for day in days %}
+                        <th class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if day.date == today %}col-today{% endif %}"
+                            {% if day.holiday_name %}title="Festivo: {{ day.holiday_name }}"{% else %}title="{{ day.weekday_name }}"{% endif %}>
+                            <div class="text-muted fw-normal" style="font-size: 0.68rem;">{{ day.weekday_initial }}</div>
+                            <div>{{ day.num }}</div>
+                        </th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for dr in tbl.doctor_rows %}
+                    <tr>
+                        <td class="sticky-col fw-medium text-truncate" title="{{ dr.doctor.name }}">
+                            {{ dr.doctor.name }}
+                        </td>
+                        <td class="small fw-semibold text-muted tabular-nums">
+                            {{ dr.shift_count }}
+                        </td>
+                        {% for day in days %}
+                        {% set cell_codes = dr.cells.get(day.date, []) %}
+                        <td class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if day.date == today %}col-today{% endif %}">
+                            {% if cell_codes %}
+                                <div class="d-flex flex-column align-items-center gap-1">
+                                    {% for code in cell_codes %}
+                                    <span class="shift-pill" data-code="{{ code }}">{{ code }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                <span class="text-muted" style="font-size: 0.72rem;">·</span>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td class="sticky-col fw-semibold small text-muted">Total / día</td>
+                        <td class="small text-muted">—</td>
+                        {% for day in days %}
+                        {% set cnt = tbl.daily_counts.get(day.iso, 0) %}
+                        <td class="small fw-semibold {% if cnt > 0 %}text-dark{% else %}text-muted{% endif %} tabular-nums">
+                            {{ cnt }}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body py-3 text-center text-muted small">
+            Sin médicos asignados en el borrador para estos turnos.
+        </div>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>

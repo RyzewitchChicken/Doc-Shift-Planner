@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Vacaciones y Ausencias · Planificador de Turnos{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="page-title">Vacaciones, Días Libres y Tiempo Parcial</h1>
+    <a href="{{ url_for('planning.index') }}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-kanban me-1"></i>Ir a Planeamiento
+    </a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-header py-3">
+                <h6 class="mb-0 fw-semibold">Asignar rango a un médico</h6>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted">
+                    Programa vacaciones (<strong>V = 5 h/día</strong>), días sin trabajar (<strong>Otro = 0 h</strong>)
+                    o rangos de <strong>Tiempo parcial</strong> para el mes actual o meses futuros.
+                </p>
+                <form method="post" action="{{ url_for('doctors.vacations') }}">
+                    <div class="mb-3">
+                        <label for="user_id" class="form-label small fw-semibold">Médico</label>
+                        <select class="form-select form-select-sm" id="user_id" name="user_id" required>
+                            <option value="">Selecciona un médico...</option>
+                            {% for doc in active_doctors %}
+                            <option value="{{ doc.id }}">{{ doc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label for="start_date" class="form-label small fw-semibold">Desde</label>
+                            <input type="date" class="form-control form-control-sm" id="start_date" name="start_date" required>
+                        </div>
+                        <div class="col-6">
+                            <label for="end_date" class="form-label small fw-semibold">Hasta</label>
+                            <input type="date" class="form-control form-control-sm" id="end_date" name="end_date" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="reason" class="form-label small fw-semibold">Motivo</label>
+                        <select class="form-select form-select-sm" id="reason" name="reason">
+                            <option value="Vacaciones" selected>Vacaciones (V = 5 h/día)</option>
+                            <option value="Tiempo parcial">Tiempo parcial (definir horas en el rango)</option>
+                            <option value="Otro">Otro — No desea trabajar (0 h)</option>
+                            <option value="Permiso">Permiso / Licencia (L = 6 h/día)</option>
+                            <option value="Baja médica">Baja médica (L = 6 h/día)</option>
+                            <option value="Congreso / Formación">Congreso / Formación (L = 6 h/día)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3 d-none" id="partTimeHoursGroup">
+                        <label for="part_time_hours" class="form-label small fw-semibold">
+                            Horas a trabajar en este rango *
+                        </label>
+                        <input type="number" min="6" max="150" step="6" class="form-control form-control-sm"
+                               id="part_time_hours" name="part_time_hours" placeholder="Ej. 48">
+                        <div class="form-text">
+                            Se programarán guardias GD/GN y se completará el resto con turnos de mañana (o Mañana + Noche).
+                        </div>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="clear_draft_conflicts"
+                               name="clear_draft_conflicts" checked>
+                        <label class="form-check-label small" for="clear_draft_conflicts">
+                            Actualizar automáticamente el borrador (Planeamiento) en esas fechas
+                        </label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="clear_published_conflicts"
+                               name="clear_published_conflicts">
+                        <label class="form-check-label small" for="clear_published_conflicts">
+                            Retirar también turnos ya publicados en la página principal (registra cambio urgente)
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                        Guardar
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header py-3">
+                <form method="get" class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label for="scope" class="form-label section-label mb-1">Período</label>
+                        <select class="form-select form-select-sm" id="scope" name="scope">
+                            <option value="upcoming" {% if scope == 'upcoming' %}selected{% endif %}>Mes actual y próximos</option>
+                            <option value="month" {% if scope == 'month' %}selected{% endif %}>Mes específico</option>
+                            <option value="all" {% if scope == 'all' %}selected{% endif %}>Todo el historial</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="month_ym" class="form-label section-label mb-1">Mes (si aplica)</label>
+                        <input type="month" class="form-control form-control-sm" id="month_ym" name="month_ym"
+                               value="{{ month_ym }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label for="doctor_id" class="form-label section-label mb-1">Médico</label>
+                        <select class="form-select form-select-sm" id="doctor_id" name="doctor_id">
+                            <option value="">Todos</option>
+                            {% for doc in all_doctors %}
+                            <option value="{{ doc.id }}" {% if selected_doctor_id == doc.id %}selected{% endif %}>
+                                {{ doc.name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-outline-secondary btn-sm w-100">Filtrar</button>
+                    </div>
+                </form>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small tabular-nums">
+                    <thead>
+                        <tr>
+                            <th>Médico</th>
+                            <th>Desde</th>
+                            <th>Hasta</th>
+                            <th>Días</th>
+                            <th>Motivo</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for v in vacations %}
+                        {% set num_days = (v.end_date - v.start_date).days + 1 %}
+                        <tr>
+                            <td class="fw-medium">{{ v.user.name }}</td>
+                            <td>{{ v.start_date.strftime('%d/%m/%Y') }}</td>
+                            <td>{{ v.end_date.strftime('%d/%m/%Y') }}</td>
+                            <td><span class="status-chip">{{ num_days }} d</span></td>
+                            <td>
+                                {% if v.reason == 'Vacaciones' %}
+                                <span class="status-chip">{{ v.reason }} (5h/d)</span>
+                                {% elif v.reason == 'Tiempo parcial' %}
+                                <span class="status-chip status-chip-ok">
+                                    Tiempo parcial ({{ v.part_time_hours }} h)
+                                </span>
+                                {% elif v.reason == 'Otro' %}
+                                <span class="status-chip">Otro (0 h)</span>
+                                {% else %}
+                                <span class="status-chip">{{ v.reason }}</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <form method="post" action="{{ url_for('doctors.delete_vacation', unavail_id=v.id) }}"
+                                      class="d-inline"
+                                      onsubmit="return confirm('¿Eliminar este registro de {{ v.user.name }}?');">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm text-danger" title="Eliminar">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="text-center py-4 text-muted">
+                                No hay vacaciones ni ausencias registradas para este filtro.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const reasonSel = document.getElementById("reason");
+    const ptGroup = document.getElementById("partTimeHoursGroup");
+    const ptInput = document.getElementById("part_time_hours");
+
+    function syncPartTime() {
+        const isPt = reasonSel.value === "Tiempo parcial";
+        ptGroup.classList.toggle("d-none", !isPt);
+        ptInput.required = isPt;
+    }
+
+    reasonSel.addEventListener("change", syncPartTime);
+    syncPartTime();
+});
+</script>
+{% endblock %}

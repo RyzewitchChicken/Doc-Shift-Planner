@@ -2,28 +2,28 @@
 {% block title %}Iniciar sesión · Planificador de Turnos{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center align-items-center" style="min-height: 80vh;">
+<div class="row justify-content-center align-items-center" style="min-height: 82vh;">
     <div class="col-md-5 col-lg-4">
-        <div class="card shadow-sm border-0">
+        <div class="card">
             <div class="card-body p-4">
                 <div class="text-center mb-4">
-                    <div class="display-6 text-primary mb-2"><i class="bi bi-hospital"></i></div>
-                    <h4 class="fw-bold mb-1">Planificador de Turnos</h4>
+                    <div class="fs-2 text-dark mb-2"><i class="bi bi-calendar2-week"></i></div>
+                    <h1 class="page-title mb-1">Planificador de Turnos</h1>
                     <p class="text-muted small mb-0">Departamento Médico</p>
                 </div>
                 <form method="post" action="{{ url_for('auth.login') }}">
                     <div class="mb-3">
-                        <label for="email" class="form-label">Correo electrónico</label>
-                        <input type="email" class="form-control" id="email" name="email"
+                        <label for="email" class="form-label small fw-semibold">Correo electrónico</label>
+                        <input type="email" class="form-control form-control-sm" id="email" name="email"
                                placeholder="nombre@hospital.local" required autofocus>
                     </div>
                     <div class="mb-4">
-                        <label for="password" class="form-label">Contraseña</label>
-                        <input type="password" class="form-control" id="password" name="password"
+                        <label for="password" class="form-label small fw-semibold">Contraseña</label>
+                        <input type="password" class="form-control form-control-sm" id="password" name="password"
                                placeholder="••••••••" required>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100 fw-semibold">
-                        <i class="bi bi-box-arrow-in-right me-1"></i>Entrar
+                    <button type="submit" class="btn btn-primary btn-sm w-100 py-2">
+                        Entrar
                     </button>
                 </form>
             </div>

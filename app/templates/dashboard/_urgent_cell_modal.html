@@ -1,0 +1,104 @@
+<div class="modal-header">
+    <h5 class="modal-title fs-6 fw-semibold d-flex align-items-center gap-2">
+        <span class="status-chip status-chip-warn">Ajuste urgente</span>
+        <span>{{ doctor.name }} · <span class="text-muted fw-normal">{{ target_date.strftime('%d/%m/%Y') }}</span></span>
+    </h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+</div>
+<form hx-post="{{ url_for('dashboard.update_cell', user_id=doctor.id, date_str=date_str) }}"
+      hx-target="#cell-{{ doctor.id }}-{{ date_str }}"
+      hx-swap="outerHTML">
+    <div class="modal-body">
+        <p class="small text-muted mb-3">
+            Edición puntual sobre el horario publicado. No se permiten turnos que incumplan restricciones obligatorias;
+            para replanificar el mes utiliza <strong>Planeamiento</strong>.
+        </p>
+
+        <label class="section-label d-block mb-2">Nuevo estado del día</label>
+        <div class="row g-2 mb-3">
+            <div class="col-6">
+                <label class="shift-option-tile">
+                    <input type="radio" class="form-check-input m-0" name="shift_code" value=""
+                           {% if not selected_code %}checked{% endif %}
+                           hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
+                           hx-target="#cell-validation-box"
+                           hx-include="this">
+                    <span class="small"><strong>Sin asignar</strong> (retirar)</span>
+                </label>
+            </div>
+            <div class="col-6">
+                <label class="shift-option-tile"
+                       onmousedown="var r=this.querySelector('input[type=radio]');if(r)r.dataset.wasChecked=r.checked?'1':'0';">
+                    <input type="radio" class="form-check-input m-0" name="shift_code" value="DL"
+                           {% if selected_code == 'DL' %}checked{% endif %}
+                           onclick="if(this.dataset.wasChecked==='1'){this.dataset.wasChecked='0';var e=this.form.querySelector('input[name=shift_code][value=\'\']');if(e){e.checked=true;htmx.trigger(e,'change');}}"
+                           hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
+                           hx-target="#cell-validation-box"
+                           hx-include="this">
+                    <span class="dl-pill">DL</span>
+                    <span class="small"><strong>Día libre</strong> (0 h)</span>
+                </label>
+            </div>
+            {% for s in ordered_shifts %}
+            <div class="col-6">
+                <label class="shift-option-tile"
+                       onmousedown="var r=this.querySelector('input[type=radio]');if(r)r.dataset.wasChecked=r.checked?'1':'0';">
+                    <input type="radio" class="form-check-input m-0" name="shift_code" value="{{ s.code }}"
+                           {% if selected_code == s.code %}checked{% endif %}
+                           onclick="if(this.dataset.wasChecked==='1'){this.dataset.wasChecked='0';var e=this.form.querySelector('input[name=shift_code][value=\'\']');if(e){e.checked=true;htmx.trigger(e,'change');}}"
+                           hx-get="{{ url_for('dashboard.check_cell_validation', user_id=doctor.id, date_str=date_str) }}"
+                           hx-target="#cell-validation-box"
+                           hx-include="this">
+                    <span class="shift-pill shift-pill-sm" data-code="{{ s.code }}">
+                        {{ s.code }}
+                    </span>
+                    <span class="text-truncate small">
+                        <strong>{{ s.name }}</strong> ({{ s.hours }}h)
+                    </span>
+                </label>
+            </div>
+            {% endfor %}
+        </div>
+
+        <div id="cell-validation-box" class="mb-3">
+            {% include "dashboard/_cell_validation.html" %}
+        </div>
+
+        {% if reason_error %}
+        <div class="alert alert-danger py-2 px-3 small mb-2">
+            {{ reason_error }}
+        </div>
+        {% endif %}
+
+        <div class="mb-2">
+            <label for="urgent_reason" class="form-label small fw-semibold">Motivo del cambio urgente *</label>
+            <select class="form-select form-select-sm" id="urgent_reason" name="reason" required>
+                <option value="">Selecciona un motivo...</option>
+                {% set reasons = [
+                    "Baja médica / Incapacidad",
+                    "Vacaciones / Permiso urgente",
+                    "Cobertura imprevista",
+                    "Ajuste operativo urgente"
+                ] %}
+                {% for r in reasons %}
+                <option value="{{ r }}" {% if selected_reason == r %}selected{% endif %}>{{ r }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="mb-2">
+            <input type="text" class="form-control form-control-sm" name="reason_detail"
+                   value="{{ reason_detail }}" maxlength="150"
+                   placeholder="Detalle adicional (opcional)">
+        </div>
+        <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" name="register_absence" value="1" id="registerAbsenceCheck">
+            <label class="form-check-label small" for="registerAbsenceCheck">
+                Si queda <strong>Sin asignar</strong>, registrar también ausencia/vacaciones en esta fecha
+            </label>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Aplicar cambio urgente</button>
+    </div>
+</form>

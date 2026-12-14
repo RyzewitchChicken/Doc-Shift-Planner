@@ -1,20 +1,42 @@
 <td id="cell-{{ doc.id }}-{{ day.iso }}"
-    class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if is_admin %}shift-cell-editable{% endif %}"
-    {% if is_admin %}
-    hx-get="{{ url_for('dashboard.get_cell_modal', user_id=doc.id, date_str=day.iso) }}"
-    hx-target="#cell-modal-content"
-    hx-trigger="click"
-    data-bs-toggle="modal"
-    data-bs-target="#cellEditModal"
+    class="{% if day.holiday_name %}col-holiday{% elif day.is_weekend %}col-weekend{% endif %} {% if cell_edit_url %}shift-cell-editable{% endif %} {% if unavail_reason == 'Tiempo parcial' %}pt-cell{% endif %}"
+    data-user-id="{{ doc.id }}"
+    data-date="{{ day.iso }}"
+    {% if cell_edit_url %}
+        data-edit-url="{{ cell_edit_url }}"
+        {% if not enable_drag_select %}
+        hx-get="{{ cell_edit_url }}"
+        hx-target="#cell-modal-content"
+        hx-trigger="click"
+        data-bs-toggle="modal"
+        data-bs-target="#cellEditModal"
+        {% endif %}
     {% endif %}
-    {% if unavail_reason %}title="Ausencia: {{ unavail_reason }}"{% elif day.holiday_name %}title="Festivo: {{ day.holiday_name }}"{% endif %}>
+    {% if unavail_reason %}title="{{ unavail_reason }}"{% elif day.holiday_name %}title="Festivo: {{ day.holiday_name }}"{% endif %}>
     {% if assignment %}
         {% set cfg = shift_configs.get(assignment.shift_code) %}
-        <span class="shift-pill" style="background-color: {{ cfg.color if cfg else '#6c757d' }};"
+        <span class="shift-pill"
+              data-code="{{ assignment.shift_code }}"
               title="{{ cfg.name if cfg else assignment.shift_code }}">
             {{ assignment.shift_code }}
         </span>
+        {% if assignment.extra_shift_code %}
+            {% set ecfg = shift_configs.get(assignment.extra_shift_code) %}
+            <span class="shift-pill shift-pill-extra"
+                  data-code="{{ assignment.extra_shift_code }}"
+                  title="{{ ecfg.name if ecfg else assignment.extra_shift_code }}">
+                +{{ assignment.extra_shift_code }}
+            </span>
+        {% endif %}
+    {% elif unavail_reason == 'Vacaciones' %}
+        <span class="vac-pill" title="Vacaciones (V = 5 h)">Vac.</span>
+    {% elif unavail_reason == 'Otro' %}
+        <span class="dl-pill" title="Otro — No desea trabajar (0 h)">DL</span>
+    {% elif unavail_reason == 'Tiempo parcial' %}
+        <span class="unavail-mark" title="Rango Tiempo parcial">TP</span>
+    {% elif unavail_reason == 'Bloqueado (fuera de Tiempo parcial)' %}
+        <span class="dl-pill" title="Bloqueado fuera de Tiempo parcial (0 h)">DL</span>
     {% elif unavail_reason %}
-        <span class="unavail-mark">Aus.</span>
+        <span class="unavail-mark" title="{{ unavail_reason }}">Aus.</span>
     {% endif %}
 </td>

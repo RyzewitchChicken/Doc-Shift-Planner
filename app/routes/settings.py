@@ -5,6 +5,7 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from app.models import Holiday, ShiftTypeConfig, db
 from app.routes.utils import admin_required, parse_iso_date
+from app.scheduling.constants import ALL_ACTIVE_SHIFT_CODES, MIN_DOCTORS_MON_SAT, MONTHLY_TARGET_HOURS
 
 settings_bp = Blueprint("settings", __name__)
 
@@ -28,7 +29,7 @@ COUNTRY_CHOICES = [
 @admin_required
 def coverage():
     shift_configs = {cfg.code: cfg for cfg in ShiftTypeConfig.query.all()}
-    ordered_shifts = [shift_configs[c] for c in ("M", "T", "D", "N") if c in shift_configs]
+    ordered_shifts = [shift_configs[c] for c in ALL_ACTIVE_SHIFT_CODES if c in shift_configs]
 
     if request.method == "POST":
         for cfg in ordered_shifts:
@@ -39,10 +40,15 @@ def coverage():
             if we_val is not None and we_val >= 0:
                 cfg.weekend_holiday_required = we_val
         db.session.commit()
-        flash("Cobertura diaria de turnos actualizada.", "success")
+        flash("Configuración de turnos actualizada.", "success")
         return redirect(url_for("settings.coverage"))
 
-    return render_template("settings/coverage.html", shifts=ordered_shifts)
+    return render_template(
+        "settings/coverage.html",
+        shifts=ordered_shifts,
+        monthly_target_hours=MONTHLY_TARGET_HOURS,
+        min_doctors_mon_sat=MIN_DOCTORS_MON_SAT,
+    )
 
 
 @settings_bp.route("/configuracion/festivos", methods=["GET", "POST"])

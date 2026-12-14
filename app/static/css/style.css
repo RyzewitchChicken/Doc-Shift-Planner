@@ -1,30 +1,345 @@
-body {
-    background-color: #f4f6f9;
+:root {
+    --ui-bg: #f8fafc;
+    --ui-surface: #ffffff;
+    --ui-surface-muted: #f1f5f9;
+    --ui-border: #e2e8f0;
+    --ui-border-strong: #cbd5e1;
+    --ui-ink: #0f172a;
+    --ui-muted: #64748b;
+    --ui-subtle: #94a3b8;
+    --ui-accent: #0f172a;
+    --ui-accent-hover: #1e293b;
 }
 
+body {
+    background-color: var(--ui-bg);
+    color: var(--ui-ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 0.9375rem;
+    -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Typography & Layout Helpers */
+.page-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ui-ink);
+    margin: 0;
+}
+
+.section-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ui-muted);
+}
+
+/* Calm Minimalist Cards & Tables */
+.card {
+    background-color: var(--ui-surface);
+    border: 1px solid var(--ui-border) !important;
+    border-radius: 0.75rem;
+    box-shadow: none !important;
+}
+
+.card-header {
+    background-color: var(--ui-surface);
+    border-bottom: 1px solid var(--ui-border);
+    border-top-left-radius: 0.75rem !important;
+    border-top-right-radius: 0.75rem !important;
+}
+
+.table > thead th {
+    background-color: var(--ui-bg);
+    color: var(--ui-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border-bottom: 1px solid var(--ui-border);
+    padding-top: 0.65rem;
+    padding-bottom: 0.65rem;
+}
+
+.table > tbody > tr > td {
+    border-bottom-color: var(--ui-surface-muted);
+}
+
+.table-hover > tbody > tr:hover > * {
+    --bs-table-bg-state: #f8fafc;
+}
+
+/* Understated Button System */
+.btn {
+    border-radius: 0.5rem;
+    font-weight: 500;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-primary {
+    background-color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    color: #ffffff;
+}
+
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary:active {
+    background-color: var(--ui-accent-hover) !important;
+    border-color: var(--ui-accent-hover) !important;
+    color: #ffffff !important;
+}
+
+.btn-outline-primary {
+    color: #334155;
+    border-color: var(--ui-border-strong);
+    background-color: var(--ui-surface);
+}
+
+.btn-outline-primary:hover,
+.btn-outline-primary:focus,
+.btn-outline-primary:active {
+    background-color: var(--ui-surface-muted) !important;
+    border-color: var(--ui-subtle) !important;
+    color: var(--ui-ink) !important;
+}
+
+.btn-outline-secondary {
+    color: #475569;
+    border-color: var(--ui-border);
+    background-color: var(--ui-surface);
+}
+
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus {
+    background-color: var(--ui-surface-muted) !important;
+    border-color: var(--ui-border-strong) !important;
+    color: var(--ui-ink) !important;
+}
+
+.btn-publish {
+    background-color: #065f46;
+    border-color: #065f46;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.btn-publish:hover,
+.btn-publish:focus {
+    background-color: #047857;
+    border-color: #047857;
+    color: #ffffff;
+}
+
+.btn-ghost {
+    color: var(--ui-muted);
+    background-color: transparent;
+    border: 1px solid transparent;
+}
+
+.btn-ghost:hover {
+    color: var(--ui-ink);
+    background-color: var(--ui-surface-muted);
+}
+
+/* Modals & Alerts */
+.modal-content {
+    border: 1px solid var(--ui-border);
+    border-radius: 0.875rem;
+    box-shadow: 0 20px 44px -16px rgba(15, 23, 42, 0.16);
+}
+
+.modal-header {
+    border-bottom: 1px solid var(--ui-border);
+    padding: 0.9rem 1.25rem;
+}
+
+.modal-footer {
+    border-top: 1px solid var(--ui-border);
+    padding: 0.75rem 1.25rem;
+}
+
+.alert {
+    border-radius: 0.625rem;
+    border-width: 1px;
+}
+
+.alert-subtle {
+    background-color: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    color: var(--ui-ink);
+}
+
+.alert-subtle-warning {
+    background-color: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #78350f;
+}
+
+/* Minimalist Top Navbar */
+.app-navbar {
+    background-color: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--ui-border);
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+}
+
+.app-navbar .navbar-brand {
+    color: var(--ui-ink);
+    font-weight: 700;
+    font-size: 0.98rem;
+    letter-spacing: -0.01em;
+}
+
+.app-navbar .nav-link {
+    color: var(--ui-muted);
+    font-size: 0.86rem;
+    font-weight: 500;
+    padding: 0.38rem 0.72rem;
+    border-radius: 0.5rem;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.app-navbar .nav-link:hover {
+    color: var(--ui-ink);
+    background-color: var(--ui-surface-muted);
+}
+
+.app-navbar .nav-link.active {
+    color: var(--ui-ink);
+    background-color: var(--ui-surface-muted);
+    font-weight: 600;
+}
+
+.app-navbar .dropdown-menu {
+    border: 1px solid var(--ui-border);
+    border-radius: 0.625rem;
+    box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.12);
+    font-size: 0.86rem;
+    padding: 0.35rem;
+}
+
+.app-navbar .dropdown-item {
+    border-radius: 0.4rem;
+    padding: 0.42rem 0.75rem;
+    color: #334155;
+}
+
+.app-navbar .dropdown-item:hover,
+.app-navbar .dropdown-item.active {
+    background-color: var(--ui-surface-muted);
+    color: var(--ui-ink);
+    font-weight: 500;
+}
+
+/* Neutral Chips & Hours Pills */
+.status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    background-color: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    color: #334155;
+    font-size: 0.75rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.status-chip-ok {
+    background-color: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+.status-chip-warn {
+    background-color: #fffbeb;
+    border-color: #fde68a;
+    color: #92400e;
+}
+
+.hours-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.16rem 0.46rem;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--ui-border);
+    background-color: var(--ui-bg);
+    color: #475569;
+}
+
+.hours-pill-ok {
+    background-color: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+.hours-pill-over {
+    background-color: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+}
+
+.hours-pill-under {
+    background-color: var(--ui-bg);
+    border-color: var(--ui-border);
+    color: #475569;
+}
+
+.legend-swatch {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    border: 1px solid var(--ui-border-strong);
+    vertical-align: middle;
+}
+
+/* Schedule Grid */
 .schedule-table-wrapper {
     overflow-x: auto;
-    border-radius: 0.5rem;
-    border: 1px solid #dee2e6;
-    background: #ffffff;
+    border-radius: 0.75rem;
+    border: 1px solid var(--ui-border);
+    background: var(--ui-surface);
 }
 
 .schedule-grid {
     margin-bottom: 0;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
     border-collapse: separate;
     border-spacing: 0;
+}
+
+.schedule-grid thead th {
+    text-transform: none;
+    letter-spacing: 0;
+    background-color: var(--ui-bg);
+    color: var(--ui-ink);
+    font-weight: 600;
 }
 
 .schedule-grid th,
 .schedule-grid td {
     text-align: center;
     vertical-align: middle;
-    min-width: 42px;
-    height: 44px;
-    padding: 0.25rem;
-    border-bottom: 1px solid #dee2e6;
-    border-right: 1px solid #e9ecef;
+    min-width: 41px;
+    height: 43px;
+    padding: 0.22rem;
+    border-bottom: 1px solid var(--ui-surface-muted);
+    border-right: 1px solid var(--ui-surface-muted);
 }
 
 .schedule-grid th.sticky-col,
@@ -32,61 +347,301 @@ body {
     position: sticky;
     left: 0;
     z-index: 2;
-    background-color: #ffffff;
-    min-width: 190px;
+    background-color: var(--ui-surface);
+    min-width: 185px;
     max-width: 220px;
     text-align: left;
     padding-left: 0.75rem;
     padding-right: 0.75rem;
-    border-right: 2px solid #ced4da;
+    border-right: 1.5px solid var(--ui-border);
 }
 
 .schedule-grid thead th.sticky-col {
     z-index: 3;
-    background-color: #f8f9fa;
+    background-color: var(--ui-bg);
+    color: var(--ui-muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.schedule-grid tfoot td {
+    background-color: var(--ui-bg);
+    border-top: 1px solid var(--ui-border);
+    border-bottom: none;
+}
+
+.schedule-grid tfoot td.sticky-col {
+    background-color: var(--ui-bg);
 }
 
 .schedule-grid tr.my-row td,
 .schedule-grid tr.my-row td.sticky-col {
-    background-color: #eef5ff;
+    background-color: #f8fafc;
+}
+
+.schedule-grid tr.my-row td.sticky-col {
+    box-shadow: inset 3px 0 0 var(--ui-ink);
 }
 
 .col-weekend {
-    background-color: #f1f3f5 !important;
+    background-color: #f8fafc !important;
 }
 
 .col-holiday {
-    background-color: #fff3cd !important;
+    background-color: #fefce8 !important;
 }
 
 .col-today {
-    box-shadow: inset 0 2px 0 #0d6efd;
+    box-shadow: inset 0 2px 0 var(--ui-ink);
 }
 
 .shift-cell-editable {
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color 0.12s ease;
 }
 
 .shift-cell-editable:hover {
-    background-color: #e7f1ff !important;
+    background-color: var(--ui-surface-muted) !important;
 }
 
+/* 4-Family Muted Clinical Shift Pills */
 .shift-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    min-width: 34px;
+    padding: 0 0.34rem;
+    height: 25px;
     border-radius: 0.375rem;
-    color: #ffffff;
-    font-weight: 700;
-    font-size: 0.8rem;
-    letter-spacing: 0.02em;
+    background-color: var(--ui-surface-muted);
+    color: var(--ui-ink);
+    border: 1px solid var(--ui-border-strong);
+    font-weight: 600;
+    font-size: 0.71rem;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+.shift-pill-sm {
+    min-width: 28px;
+    height: 20px;
+    padding: 0 0.25rem;
+    font-size: 0.67rem;
+}
+
+.shift-pill-extra {
+    height: 18px;
+    min-width: 30px;
+    padding: 0 0.25rem;
+    font-size: 0.64rem;
+    margin-top: 2px;
+}
+
+/* 1. Day Guards: Soft Sage */
+.shift-pill[data-code="GD"],
+.shift-pill[data-code="GD1"],
+.shift-pill[data-code="GD2"],
+.shift-pill[data-code="D"] {
+    background-color: #ecfdf5;
+    color: #065f46;
+    border-color: #a7f3d0;
+}
+
+/* 2. Night Guards: Soft Slate-Indigo */
+.shift-pill[data-code="GN"],
+.shift-pill[data-code="GN1"],
+.shift-pill[data-code="GN2"],
+.shift-pill[data-code="N"] {
+    background-color: #eef2ff;
+    color: #3730a3;
+    border-color: #c7d2fe;
+}
+
+/* 3. Morning Shifts: Crisp Neutral Slate */
+.shift-pill[data-code="CI"],
+.shift-pill[data-code="AC"],
+.shift-pill[data-code="UCI"],
+.shift-pill[data-code="AD"],
+.shift-pill[data-code="CN"],
+.shift-pill[data-code="M"],
+.shift-pill[data-code="T"] {
+    background-color: #f1f5f9;
+    color: #1e293b;
+    border-color: #cbd5e1;
+}
+
+/* 4. Credits & Non-working Days */
+.shift-pill[data-code="F"] {
+    background-color: #fefce8;
+    color: #854d0e;
+    border-color: #fde68a;
+}
+
+.shift-pill[data-code="V"],
+.shift-pill[data-code="L"],
+.shift-pill[data-code="O"] {
+    background-color: #f8fafc;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+.shift-pill[data-code="DL"] {
+    background-color: #f8fafc;
+    color: #64748b;
+    border: 1px dashed #cbd5e1;
+}
+
+.shift-pill-f {
+    box-shadow: 0 0 0 1.5px #eab308;
 }
 
 .unavail-mark {
-    color: #adb5bd;
-    font-size: 0.72rem;
+    color: var(--ui-subtle);
+    font-size: 0.7rem;
     font-weight: 600;
+}
+
+.vac-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.1rem 0.3rem;
+    border-radius: 0.375rem;
+    background-color: #f8fafc;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    font-weight: 600;
+    font-size: 0.68rem;
+}
+
+.dl-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.1rem 0.32rem;
+    border-radius: 0.375rem;
+    background-color: #f8fafc;
+    color: #64748b;
+    border: 1px dashed #cbd5e1;
+    font-weight: 600;
+    font-size: 0.68rem;
+}
+
+.pt-cell {
+    box-shadow: inset 0 -2px 0 #64748b;
+}
+
+/* Pill Toggles & Form Cards */
+.pill-toggle-label {
+    border-radius: 50rem !important;
+    padding: 0.36rem 0.85rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    border-color: var(--ui-border-strong);
+    color: #334155;
+    background-color: var(--ui-surface);
+    transition: all 0.15s ease-in-out;
+}
+
+.pill-toggle-label:hover {
+    background-color: var(--ui-surface-muted);
+    color: var(--ui-ink);
+    border-color: var(--ui-subtle);
+}
+
+.btn-check:checked + .pill-toggle-label {
+    background-color: var(--ui-accent) !important;
+    border-color: var(--ui-accent) !important;
+    color: #ffffff !important;
+    box-shadow: none;
+}
+
+.shift-quota-pill {
+    border: 1px solid var(--ui-border);
+    border-radius: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    background: var(--ui-bg);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.shift-quota-pill.active {
+    border-color: var(--ui-subtle);
+    background: var(--ui-surface);
+}
+
+.mini-pill-label {
+    border-radius: 50rem !important;
+    padding: 0.12rem 0.45rem;
+    font-size: 0.71rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    border-color: var(--ui-border-strong);
+    color: #475569;
+    background-color: var(--ui-surface);
+}
+
+.btn-check:checked + .mini-pill-label {
+    background-color: var(--ui-accent) !important;
+    border-color: var(--ui-accent) !important;
+    color: #ffffff !important;
+}
+
+/* Radio Tile inside Cell Edit Modal */
+.shift-option-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.42rem 0.6rem;
+    border: 1px solid var(--ui-border);
+    border-radius: 0.5rem;
+    background-color: var(--ui-surface);
+    color: var(--ui-ink);
+    font-size: 0.84rem;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.shift-option-tile:hover {
+    background-color: var(--ui-bg);
+    border-color: var(--ui-border-strong);
+}
+
+.shift-option-tile:has(input:checked) {
+    background-color: var(--ui-surface-muted);
+    border-color: var(--ui-ink);
+}
+
+/* Drag-Selection & Floating Action Bar */
+.cell-drag-selected {
+    background-color: #e2e8f0 !important;
+    outline: 1.5px solid var(--ui-ink);
+    outline-offset: -2px;
+}
+
+.schedule-grid.drag-selecting {
+    user-select: none;
+}
+
+#dragActionBar {
+    position: fixed;
+    bottom: 1.25rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1050;
+    background-color: var(--ui-ink);
+    color: #f8fafc;
+    border: 1px solid #334155 !important;
+    border-radius: 0.75rem;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25) !important;
+}
+
+/* Area Summary Grids below Planeamiento Draft Grid */
+.area-grid-wrapper {
+    border: none;
+    border-radius: 0 0 0.75rem 0.75rem;
 }

@@ -3,65 +3,88 @@
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h3 class="mb-0 fw-bold"><i class="bi bi-people me-2 text-primary"></i>Médicos del Departamento</h3>
-    <a href="{{ url_for('doctors.create_doctor') }}" class="btn btn-primary btn-sm fw-semibold">
+    <h1 class="page-title">Médicos del Departamento</h1>
+    <a href="{{ url_for('doctors.create_doctor') }}" class="btn btn-primary btn-sm">
         <i class="bi bi-person-plus me-1"></i>Nuevo médico
     </a>
 </div>
 
-<div class="card border-0 shadow-sm">
+<div class="card">
     <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead>
                 <tr>
                     <th>Nombre</th>
-                    <th>Correo</th>
+                    <th>Días / Festivos</th>
+                    <th>Turnos habilitados</th>
                     <th>Cumpleaños</th>
-                    <th>Restricciones</th>
                     <th>Estado</th>
                     <th class="text-end">Acciones</th>
                 </tr>
             </thead>
             <tbody>
                 {% for doc in doctors %}
+                {% set rule = doc.profile_rule %}
                 <tr>
-                    <td class="fw-semibold">{{ doc.name }}</td>
-                    <td class="text-muted">{{ doc.email }}</td>
-                    <td>{{ doc.birth_date.strftime('%d/%m/%Y') if doc.birth_date else '—' }}</td>
                     <td>
-                        {% if doc.weekday_only %}
-                        <span class="badge bg-info-subtle text-info-emphasis border">Solo L-V</span>
-                        {% endif %}
-                        {% if doc.no_holidays %}
-                        <span class="badge bg-warning-subtle text-warning-emphasis border">No festivos</span>
-                        {% endif %}
-                        {% if doc.no_birthday %}
-                        <span class="badge bg-secondary-subtle text-secondary-emphasis border">No cumpleaños</span>
-                        {% endif %}
-                        {% if not doc.weekday_only and not doc.no_holidays and not doc.no_birthday %}
-                        <span class="text-muted small">Sin restricciones fijas</span>
-                        {% endif %}
+                        <div class="fw-semibold text-dark">{{ doc.name }}</div>
+                        <div class="text-muted">{{ doc.email }}</div>
                     </td>
+                    <td>
+                        <div class="d-flex flex-wrap gap-1">
+                            <span class="status-chip">
+                                {{ rule.weekdays_summary_es if rule else 'Toda la semana' }}
+                            </span>
+                            {% if rule and rule.works_holidays %}
+                            <span class="status-chip status-chip-ok">Sí festivos</span>
+                            {% else %}
+                            <span class="status-chip">No festivos</span>
+                            {% endif %}
+                            {% if rule and rule.morning_only %}
+                            <span class="status-chip">Solo/Resto mañanas</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex flex-wrap gap-1">
+                            {% if rule and rule.guard_target_days %}
+                            <span class="status-chip status-chip-ok">Guardias×{{ rule.guard_target_days }}</span>
+                            {% endif %}
+                            {% for q in doc.shift_quotas %}
+                                {% if q.can_work %}
+                                <span class="status-chip">
+                                    {{ q.shift_code }}{% if q.target_days %}×{{ q.target_days }}{% endif %}{% if q.weekdays_short_es %} ({{ q.weekdays_short_es }}){% endif %}
+                                </span>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                    </td>
+                    <td class="tabular-nums text-muted">{{ doc.birth_date.strftime('%d/%m/%Y') if doc.birth_date else '—' }}</td>
                     <td>
                         {% if doc.is_active_doctor %}
-                        <span class="badge bg-success">Activo</span>
+                        <span class="status-chip status-chip-ok">Activo</span>
                         {% else %}
-                        <span class="badge bg-secondary">Inactivo</span>
+                        <span class="status-chip">Inactivo</span>
+                        {% endif %}
+                        {% if rule and rule.restrictions_reviewed %}
+                        <div class="text-success mt-1" style="font-size: 0.72rem;"><i class="bi bi-check2-circle"></i> Revisado</div>
+                        {% else %}
+                        <div class="text-muted mt-1" style="font-size: 0.72rem;"><i class="bi bi-circle"></i> Por revisar</div>
                         {% endif %}
                     </td>
-                    <td class="text-end">
+                    <td class="text-end text-nowrap">
                         <a href="{{ url_for('doctors.doctor_availability', user_id=doc.id) }}"
                            class="btn btn-outline-secondary btn-sm" title="Ausencias y preferencias">
-                            <i class="bi bi-calendar-x"></i> Ausencias
+                            Ausencias
                         </a>
                         <a href="{{ url_for('doctors.edit_doctor', user_id=doc.id) }}"
-                           class="btn btn-outline-primary btn-sm" title="Editar">
+                           class="btn btn-outline-secondary btn-sm" title="Editar restricciones">
                             <i class="bi bi-pencil"></i>
                         </a>
                         <form method="post" action="{{ url_for('doctors.delete_doctor', user_id=doc.id) }}"
                               class="d-inline"
                               onsubmit="return confirm('¿Eliminar al médico {{ doc.name }} y todos sus turnos?');">
-                            <button type="submit" class="btn btn-outline-danger btn-sm" title="Eliminar">
+                            <button type="submit" class="btn btn-outline-secondary btn-sm text-danger" title="Eliminar">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </form>
