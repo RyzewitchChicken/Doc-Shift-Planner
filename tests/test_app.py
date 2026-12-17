@@ -867,3 +867,21 @@ def test_planeamiento_area_tables_alojamiento_intermedios_uci_and_htmx_oob(clien
     assert 'data-code="UCI"' in oob_uci[oob_uci.index("<tbody>") : oob_uci.index("</tbody>")]
 
 
+def test_render_healthz_and_database_url_normalization(client):
+    from app.config import _normalize_database_url
+
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"status": "ok"}
+
+    assert (
+        _normalize_database_url("postgres://user:pass@host:5432/dbname")
+        == "postgresql+psycopg://user:pass@host:5432/dbname"
+    )
+    assert (
+        _normalize_database_url("postgresql://user:pass@host:5432/dbname")
+        == "postgresql+psycopg://user:pass@host:5432/dbname"
+    )
+    assert _normalize_database_url("sqlite:///instance/scheduler.db") == "sqlite:///instance/scheduler.db"
+
+

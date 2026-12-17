@@ -2,6 +2,7 @@ import os
 from flask import Flask
 from flask_login import LoginManager
 from sqlalchemy import text
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.config import Config
 from app.models import ShiftTypeConfig, User, db, ensure_doctor_restrictions
@@ -52,6 +53,8 @@ def seed_defaults() -> None:
 
 def ensure_schema_updates() -> None:
     """Idempotently add new columns to existing SQLite tables without losing data."""
+    if db.engine.dialect.name != "sqlite":
+        return
     with db.engine.begin() as conn:
         rule_cols = {
             row[1] for row in conn.execute(text("PRAGMA table_info(doctor_profile_rule)")).fetchall()
@@ -99,6 +102,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config:
         app.config.update(test_config)
 
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     os.makedirs(app.instance_path, exist_ok=True)
 
     db.init_app(app)
@@ -117,6 +121,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(planning_bp)
     app.register_blueprint(settings_bp)
     app.register_blueprint(swaps_bp)
+
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}, 200
 
     with app.app_context():
         db.create_all()

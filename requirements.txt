@@ -2,4 +2,6 @@ Flask>=3.0
 Flask-SQLAlchemy>=3.1
 Flask-Login>=0.6
 holidays>=0.50
+gunicorn>=22.0
+psycopg[binary]>=3.2
 pytest>=8.0
