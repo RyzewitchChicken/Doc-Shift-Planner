@@ -54,9 +54,9 @@ def _create_doctors(count=18):
 
 
 def test_generate_150h_month_with_global_3gd_2gn_and_all_rules(app):
-    # With universal GD* -> next-day GN* (93 GD* + ~90 GN* = 2,196h), 450h Mon-Sat CI/AC/UCI,
-    # +126h mandatory Mon-Fri CN, and holiday F credits across 2 holidays, >=22 active doctors are needed.
-    docs = _create_doctors(22)
+    # With universal GD* -> next-day GN*, strict <= 1 GD*/week, 2 holidays, and vacations/absences,
+    # >=25 active doctors keep >=21 GD-capable doctors available every week.
+    docs = _create_doctors(25)
 
     # Doc 0: birthday on Dec 15 -> must get O (6h)
     docs[0].birth_date = date(1988, 12, 15)
@@ -303,7 +303,7 @@ def test_generate_150h_month_with_global_3gd_2gn_and_all_rules(app):
 
 
 def test_combined_morning_only_specific_day_shifts_and_same_day_batch_group(app):
-    docs = _create_doctors(20)
+    docs = _create_doctors(25)
 
     # Doc 0: Pure morning_only -> 0 guards, 150h strictly in morning shifts
     docs[0].profile_rule.morning_only = True
@@ -599,14 +599,14 @@ def test_ten_doctor_mixed_roster_covers_all_mon_sat_ci_ac_uci_and_balances_guard
 def test_part_time_prioritizes_guards_uses_combo_only_when_needed_and_blocks_rest_days(app):
     docs = _create_doctors(10)
 
-    # Doc 0 has tight 6-day Tiempo parcial (Mon Dec 7 .. Sat Dec 12, 54h):
-    # Under GD*->GN* + mandatory 2-day post-night rest, schedules GD(12), GN(12), rest, rest, GD(12), M+GN(18) = 54h
+    # Doc 0 has tight 5-day Tiempo parcial (Mon Dec 7 .. Fri Dec 11, 54h):
+    # Under GD*->GN* + 1-day post-night rest, schedules GD(12), GN(12), rest, GD(12), M+GN(18) = 54h
     # and blocks all other days as DL
     db.session.add(
         Unavailability(
             user_id=docs[0].id,
             start_date=date(2026, 12, 7),
-            end_date=date(2026, 12, 12),
+            end_date=date(2026, 12, 11),
             reason="Tiempo parcial",
             part_time_hours=54,
         )
@@ -624,15 +624,15 @@ def test_part_time_prioritizes_guards_uses_combo_only_when_needed_and_blocks_res
         .all()
     )
 
-    in_range = [r for r in rows_doc0 if date(2026, 12, 7) <= r.date <= date(2026, 12, 12)]
-    out_range = [r for r in rows_doc0 if not (date(2026, 12, 7) <= r.date <= date(2026, 12, 12))]
+    in_range = [r for r in rows_doc0 if date(2026, 12, 7) <= r.date <= date(2026, 12, 11)]
+    out_range = [r for r in rows_doc0 if not (date(2026, 12, 7) <= r.date <= date(2026, 12, 11))]
 
     assert sum(
         effective_shift_hours(r.shift_code, r.date, set(), extra_shift_code=r.extra_shift_code, is_part_time=True)
         for r in in_range
     ) == 54
     # Outside range: strictly blocked as DL (0h)
-    assert len(out_range) == 25
+    assert len(out_range) == 26
     assert all(r.shift_code == "DL" and r.extra_shift_code is None for r in out_range)
     # Inside range: 4 guards (with 1 Morning+Night combo = 18h) = 54h, and every GD* is followed by GN* (main or extra)
     combo_rows = [r for r in in_range if r.extra_shift_code is not None]
@@ -764,7 +764,7 @@ def test_part_time_birthday_o_counts_zero_hours_and_hits_contracted_hours(app):
 
 
 def test_regenerate_draft_keep_redo_and_shuffle_modes_without_integrity_error(app):
-    docs = _create_doctors(20)
+    docs = _create_doctors(23)
     # Include a Mon-Fri no-holiday dual-guard doc with ADx4 + Otro so Phase 5C / hand-offs exercise persisted rows
     docs[0].profile_rule.whole_week = False
     docs[0].profile_rule.allowed_weekdays = "0,1,2,3,4"
@@ -819,7 +819,7 @@ def test_regenerate_draft_keep_redo_and_shuffle_modes_without_integrity_error(ap
 
 
 def test_dual_guard_balance_odd_last_day_gd_to_next_month_first_day_gn_and_untouchable_single_guard_docs(app):
-    docs = _create_doctors(21)
+    docs = _create_doctors(24)
 
     # Doc 0: Mon-Fri, no holidays, Otro Dec 14..18, AD x 4, both GD* and GN* enabled -> must NOT get 0 GD / 4 GN
     docs[0].profile_rule.whole_week = False
@@ -909,8 +909,8 @@ def test_mandatory_coverage_complete_across_shuffle_seeds_and_batch_keep_existin
     # - Doc 1: Mon-Fri, no holidays, GD1/GD2 Wed only, pool=4, no GN*
     # - Doc 2: Mon-Sat, no holidays, morning_only=True, pool=6, no GN*
     # - Doc 3: Tiempo parcial Dec 1..15 (144h) with birthday Dec 15 (O=0h)
-    # - Docs 4..20: unrestricted (except Doc 4 AD x 1, Doc 5 GD/GN disabled)
-    docs = _create_doctors(21)
+    # - Docs 4..24: unrestricted (except Doc 4 AD x 1, Doc 5 GD/GN disabled)
+    docs = _create_doctors(25)
     docs[0].profile_rule.whole_week = False
     docs[0].profile_rule.allowed_weekdays = "0,1,2,3,4"
     docs[0].profile_rule.works_holidays = False
@@ -1102,13 +1102,13 @@ def test_batch_assign_group_randomly_picks_matching_weekday_dates(app):
 
 def test_generate_relocates_batch_group_to_another_same_weekday_date_to_fit_schedule(app):
     """Generator should move a pre-assigned group to another date of the SAME weekday to fit coverage."""
-    docs = _create_doctors(20)
+    docs = _create_doctors(24)
     db.session.commit()
 
-    # On Thursday 2026-12-03, mark 9 doctors unavailable ("Otro" = 0h) so only 11 doctors
-    # (docs[0..10]) remain available on Dec 3.
+    # On Thursday 2026-12-03, mark extra unrestricted doctors unavailable ("Otro" = 0h) so only 12 doctors
+    # (docs[0..11]) remain available on Dec 3 (12 - 4 = 8 < 9 required for guards + CI/AC/UCI/CN).
     dec_3 = date(2026, 12, 3)
-    for idx in range(11, 20):
+    for idx in range(12, len(docs)):
         db.session.add(
             Unavailability(
                 user_id=docs[idx].id,
@@ -1197,7 +1197,7 @@ def test_generator_limits_weekly_guards_and_avoids_long_free_day_streaks(app):
 
 def test_mandatory_cn_mon_fri_vacation_boundaries_and_shortfall_morning_topup(app):
     """Enforce Mon-Fri CN, shifts before/after Vacaciones, and <=2/day morning top-up for shortfalls."""
-    docs = _create_doctors(22)
+    docs = _create_doctors(25)
 
     # Doc 0: mid-month Vacaciones Dec 11..13 (3*5=15h -> 150-15=135h not divisible by 6 -> 153h via morning top-up)
     # Day before Dec 11 is Thu Dec 10 (Mon-Fri boundary), day after Dec 13 is Mon Dec 14 (Mon-Fri boundary)
@@ -1357,7 +1357,7 @@ def test_generator_prefers_at_least_two_days_rest_after_night_shift(app):
 
 def test_generator_never_assigns_gn_day_before_vacation_start(app):
     """GN* is never assigned on start_date - 1 before Vacaciones (mid-month, holiday eve, or Jan 1)."""
-    docs = _create_doctors(22)
+    docs = _create_doctors(24)
     # Doc 0: Mid-month Mon-Sat vacation Dec 17..31 -> Dec 16 is working & NOT GN*
     db.session.add(
         Unavailability(
@@ -1416,8 +1416,8 @@ def test_generator_never_assigns_gn_day_before_vacation_start(app):
 
 
 def test_tight_19_doctor_roster_covers_all_gd_gd1_gd2_two_gn_and_mandatory_mornings(app):
-    """Tight 19-doc roster keeps GN2 enabled while covering all GD/GD1/GD2 and >=2 GN* + CI/AC/UCI/CN."""
-    docs = _create_doctors(19)
+    """26-doc roster supplies >=21 GD-capable docs in week 52 (despite 3 vacations, 1 PT out, and 1 GD-only pool=3), guaranteeing <=1 GD*/GN* per week, paired GN*, >=2 GN*/day, CI/AC/UCI/CN, PT/Vac 1-day rest, and FT 2-day rest."""
+    docs = _create_doctors(26)
 
     hols = {date(2026, 12, 8), date(2026, 12, 9), date(2026, 12, 25)}
     for h_d, h_n in (
@@ -1544,14 +1544,50 @@ def test_tight_19_doctor_roster_covers_all_gd_gd1_gd2_two_gn_and_mandatory_morni
                 if cur.weekday() < 5:
                     assert "CN" in codes, f"Seed {seed}: missing CN on {cur}"
 
-        # Mandatory >=2d post-night rest & non-GN* on vacation eve
+        # Mandatory >=2d post-night rest for non-vac FT, 1d rest for PT & vacation docs, <=1 GD*/GN* per week, and universal GD* -> GN*
+        gn_capable_ids = {d.id for d in docs if can_doctor_work_night_guards(d)}
+        single_rest_ids = vac_docs | {pt_doc.id}
         for uid, dmap in by_user.items():
+            offsets = (1,) if uid in single_rest_ids else (1, 2)
+            wk_gd = defaultdict(int)
+            wk_gn = defaultdict(int)
+            cur_blank = 0
+            max_blank = 0
+            for dn in range(1, 32):
+                cur_dt = date(2026, 12, dn)
+                pair = dmap.get(cur_dt)
+                if pair is None:
+                    cur_blank += 1
+                    max_blank = max(max_blank, cur_blank)
+                else:
+                    cur_blank = 0
+                    c_day, ec_day = pair
+                    wk = cur_dt.isocalendar()[:2]
+                    if c_day in WORK_DAY_SHIFTS:
+                        wk_gd[wk] += 1
+                    if c_day in WORK_NIGHT_SHIFTS or ec_day in WORK_NIGHT_SHIFTS:
+                        wk_gn[wk] += 1
+            if uid != pt_doc.id:
+                for wk, cnt in wk_gd.items():
+                    assert cnt <= 1, f"Seed {seed}: uid={uid} has {cnt} GD* in week {wk}"
+                for wk, cnt in wk_gn.items():
+                    assert cnt <= 1, f"Seed {seed}: uid={uid} has {cnt} GN* in week {wk}"
+            if uid in vac_docs:
+                assert max_blank < 4, f"Seed {seed}: vac uid={uid} has {max_blank} consecutive blank days"
+
             for dt, (c, ec) in dmap.items():
                 if c in WORK_NIGHT_SHIFTS or ec in WORK_NIGHT_SHIFTS:
-                    for off in (1, 2):
+                    for off in offsets:
                         ndt = dt + timedelta(days=off)
                         if ndt in dmap:
-                            assert dmap[ndt][0] in CREDIT_SHIFTS and dmap[ndt][1] is None
+                            assert dmap[ndt][0] in CREDIT_SHIFTS and dmap[ndt][1] is None, (
+                                f"Seed {seed}: uid={uid} rest violation on {ndt} after {dt}"
+                            )
+                if uid in gn_capable_ids and c in WORK_DAY_SHIFTS and dt < date(2026, 12, 31):
+                    nxt_c, nxt_ec = dmap.get(dt + timedelta(days=1), (None, None))
+                    assert nxt_c in WORK_NIGHT_SHIFTS or nxt_ec in WORK_NIGHT_SHIFTS, (
+                        f"Seed {seed}: uid={uid} unpaired {c} on {dt}"
+                    )
 
         for v_uid, b_dt in ((docs[0].id, date(2026, 12, 16)), (docs[1].id, date(2026, 12, 16)), (docs[2].id, date(2026, 12, 22))):
             b_val = by_user[v_uid].get(b_dt)
@@ -1561,6 +1597,166 @@ def test_tight_19_doctor_roster_covers_all_gd_gd1_gd2_two_gn_and_mandatory_morni
         for ds in res["report"]["doctor_summaries"]:
             if ds["id"] != pt_doc.id:
                 assert ds["hours_met"] is True, f"Seed {seed}: {ds['name']} hours not met: {ds['total_hours']}/{ds['target_hours']}"
+            else:
+                assert ds["total_hours"] >= 132, f"Seed {seed}: PT doc hours too low: {ds['total_hours']}"
+
+
+def test_understaffed_19_doctor_roster_guarantees_all_gd_gd1_gd2_via_fallback(app):
+    """Tight 19-doc roster uses standalone GD2 fallback so all GD/GD1/GD2, >=2 GN*, CI/AC/UCI/CN, and vacation targets pass."""
+    docs = _create_doctors(19)
+
+    hols = {date(2026, 12, 8), date(2026, 12, 9), date(2026, 12, 25)}
+    for h_d, h_n in (
+        (date(2026, 12, 8), "Inmaculada"),
+        (date(2026, 12, 9), "Ayacucho"),
+        (date(2026, 12, 25), "Navidad"),
+    ):
+        db.session.add(Holiday(date=h_d, name=h_n))
+
+    # 3 vacations: Dec 17..31, Dec 17..31, Dec 23..31
+    vac_docs = {docs[0].id, docs[1].id, docs[2].id}
+    db.session.add_all(
+        [
+            Unavailability(
+                user_id=docs[0].id, start_date=date(2026, 12, 17), end_date=date(2026, 12, 31), reason="Vacaciones"
+            ),
+            Unavailability(
+                user_id=docs[1].id, start_date=date(2026, 12, 17), end_date=date(2026, 12, 31), reason="Vacaciones"
+            ),
+            Unavailability(
+                user_id=docs[2].id, start_date=date(2026, 12, 23), end_date=date(2026, 12, 31), reason="Vacaciones"
+            ),
+        ]
+    )
+
+    # 1 part-time doctor: Dec 1..15 (150h), birthday Dec 15 (no work, O=0h)
+    pt_doc = docs[3]
+    pt_doc.birth_date = date(1990, 12, 15)
+    pt_doc.no_birthday = True
+    db.session.add(
+        Unavailability(
+            user_id=pt_doc.id,
+            start_date=date(2026, 12, 1),
+            end_date=date(2026, 12, 15),
+            reason="Tiempo parcial",
+            part_time_hours=150,
+        )
+    )
+
+    # 2 GD-only doctors: pool=4 Wed-only, and pool=3 morning_only
+    docs[4].profile_rule.whole_week = False
+    docs[4].profile_rule.allowed_weekdays = "0,1,2,3,4"
+    docs[4].profile_rule.works_holidays = False
+    docs[4].no_holidays = True
+    docs[4].profile_rule.guard_target_days = 4
+    for q in docs[4].shift_quotas:
+        if q.shift_code in ("GD", "GN", "GN1", "GN2"):
+            q.can_work = False
+        elif q.shift_code in ("GD1", "GD2"):
+            q.allowed_weekdays = "2"
+
+    docs[5].profile_rule.whole_week = False
+    docs[5].profile_rule.allowed_weekdays = "0,1,2,3,4,5"
+    docs[5].profile_rule.works_holidays = False
+    docs[5].no_holidays = True
+    docs[5].profile_rule.morning_only = True
+    docs[5].profile_rule.guard_target_days = 3
+    for q in docs[5].shift_quotas:
+        if q.shift_code in ("GD", "GN", "GN1", "GN2"):
+            q.can_work = False
+
+    # 1 Mon-Fri no-holiday Otro Dec 14..18 + AD x 4
+    docs[6].profile_rule.whole_week = False
+    docs[6].profile_rule.allowed_weekdays = "0,1,2,3,4"
+    docs[6].profile_rule.works_holidays = False
+    docs[6].no_holidays = True
+    db.session.add(
+        Unavailability(
+            user_id=docs[6].id, start_date=date(2026, 12, 14), end_date=date(2026, 12, 18), reason="Otro"
+        )
+    )
+    for q in docs[6].shift_quotas:
+        if q.shift_code == "AD":
+            q.target_days = 4
+            q.allowed_weekdays = "0,1,2,3,4"
+
+    # 1 doc with AD x 1 (Mon-Fri)
+    for q in docs[7].shift_quotas:
+        if q.shift_code == "AD":
+            q.target_days = 1
+            q.allowed_weekdays = "0,1,2,3,4"
+
+    # 1 doc with GD, GN, AD disabled (GD1, GD2, GN1, GN2 enabled)
+    for q in docs[8].shift_quotas:
+        if q.shift_code in ("GD", "GN", "AD"):
+            q.can_work = False
+
+    db.session.commit()
+
+    for seed in (0, 7, 42):
+        res = generate_month_schedule(2026, 12, keep_existing=False, variation_seed=seed)
+        assert res["unfilled_slots"] == [], f"Seed {seed} unfilled: {res['unfilled_slots']}"
+        assert res["report"]["daily_min_met"] is True, f"Seed {seed} issues: {res['report']['daily_issues']}"
+
+        rows = DraftShiftAssignment.query.filter(
+            DraftShiftAssignment.date >= date(2026, 12, 1),
+            DraftShiftAssignment.date <= date(2026, 12, 31),
+        ).all()
+        by_day = defaultdict(list)
+        by_user = defaultdict(dict)
+        for r in rows:
+            by_day[r.date].append(r.shift_code)
+            if r.extra_shift_code:
+                by_day[r.date].append(r.extra_shift_code)
+            by_user[r.user_id][r.date] = (r.shift_code, r.extra_shift_code)
+
+        for dn in range(1, 32):
+            cur = date(2026, 12, dn)
+            codes = by_day[cur]
+            for gd_code in WORK_DAY_SHIFTS:
+                assert gd_code in codes, f"Seed {seed}: missing {gd_code} on {cur}"
+            assert sum(1 for c in codes if c in WORK_NIGHT_SHIFTS) >= MIN_GN_DAILY
+            if cur.weekday() == 6 or cur in hols:
+                assert not any(c in WORK_MORNING_SHIFTS for c in codes)
+            else:
+                for mc in MANDATORY_MORNING_MON_SAT:
+                    assert mc in codes, f"Seed {seed}: missing {mc} on {cur}"
+                if cur.weekday() < 5:
+                    assert "CN" in codes, f"Seed {seed}: missing CN on {cur}"
+
+        single_rest_ids = vac_docs | {pt_doc.id}
+        for uid, dmap in by_user.items():
+            offsets = (1,) if uid in single_rest_ids else (1, 2)
+            cur_blank = 0
+            max_blank = 0
+            for dn in range(1, 32):
+                cur_dt = date(2026, 12, dn)
+                if cur_dt not in dmap:
+                    cur_blank += 1
+                    max_blank = max(max_blank, cur_blank)
+                else:
+                    cur_blank = 0
+            if uid in vac_docs:
+                assert max_blank < 4, f"Seed {seed}: vac uid={uid} has {max_blank} consecutive blank days"
+
+            for dt, (c, ec) in dmap.items():
+                if c in WORK_NIGHT_SHIFTS or ec in WORK_NIGHT_SHIFTS:
+                    for off in offsets:
+                        ndt = dt + timedelta(days=off)
+                        if ndt in dmap:
+                            assert dmap[ndt][0] in CREDIT_SHIFTS and dmap[ndt][1] is None, (
+                                f"Seed {seed}: uid={uid} rest violation on {ndt} after {dt}"
+                            )
+
+        for v_uid, b_dt in ((docs[0].id, date(2026, 12, 16)), (docs[1].id, date(2026, 12, 16)), (docs[2].id, date(2026, 12, 22))):
+            b_val = by_user[v_uid].get(b_dt)
+            assert b_val is not None and b_val[0] in ALL_WORK_SHIFTS
+            assert b_val[0] not in WORK_NIGHT_SHIFTS and b_val[1] not in WORK_NIGHT_SHIFTS
+
+        for ds in res["report"]["doctor_summaries"]:
+            if ds["id"] in vac_docs:
+                assert ds["hours_met"] is True and ds["total_hours"] >= 150
+
 
 
 

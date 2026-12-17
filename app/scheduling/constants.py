@@ -219,6 +219,16 @@ def has_part_time_in_month(unavailabilities, year: int, month: int) -> bool:
     return bool(get_part_time_ranges_in_month(unavailabilities, year, month))
 
 
+def has_vacation_in_month(unavailabilities, year: int, month: int) -> bool:
+    """Return True if user has a 'Vacaciones' unavailability overlapping (year, month)."""
+    last_day = date(year, month, calendar.monthrange(year, month)[1])
+    first_day = date(year, month, 1)
+    return any(
+        u.reason == "Vacaciones" and u.start_date <= last_day and u.end_date >= first_day
+        for u in unavailabilities
+    )
+
+
 def is_blocked_outside_part_time(target_date: date, unavailabilities) -> bool:
     """Return True if user has Tiempo parcial in target_date's month and target_date is outside it."""
     pt_ranges = get_part_time_ranges_in_month(unavailabilities, target_date.year, target_date.month)

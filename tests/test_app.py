@@ -609,7 +609,11 @@ def test_planeamiento_regenerate_modes_keep_redo_and_shuffle_end_to_end(app, cli
     # Before first generation: modal does not show existing-draft options yet
     page_empty = client.get("/planeamiento?year=2026&month=12")
     assert page_empty.status_code == 200
-    assert "genModeShuffle" not in page_empty.get_data(as_text=True)
+    empty_html = page_empty.get_data(as_text=True)
+    assert "genModeShuffle" not in empty_html
+    assert 'id="generateDraftForm"' in empty_html
+    assert 'id="generateDraftProgress"' in empty_html
+    assert "progress-bar-striped progress-bar-animated" in empty_html
 
     # First generation
     r1 = client.post(

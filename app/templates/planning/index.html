@@ -326,7 +326,7 @@
 <!-- Pre-Generation Restriction Confirmation Modal -->
 <div class="modal fade" id="confirmGenerateModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content">
+        <div class="modal-content overflow-hidden">
             <div class="modal-header">
                 <h5 class="modal-title fs-6 fw-semibold">
                     Confirmar restricciones antes de generar ({{ month_name }} {{ year }})
@@ -387,7 +387,7 @@
                 <a href="{{ url_for('doctors.list_doctors') }}" class="btn btn-outline-secondary btn-sm">
                     Revisar en Médicos
                 </a>
-                <form method="post" action="{{ url_for('planning.generate') }}" class="m-0 d-flex flex-column align-items-end gap-2">
+                <form id="generateDraftForm" method="post" action="{{ url_for('planning.generate') }}" class="m-0 d-flex flex-column align-items-end gap-2">
                     <input type="hidden" name="year" value="{{ year }}">
                     <input type="hidden" name="month" value="{{ month }}">
                     {% if draft_count > 0 %}
@@ -425,10 +425,17 @@
                         {% endif %}
                     </div>
                     {% endif %}
-                    <button type="submit" class="btn btn-primary btn-sm">
+                    <button id="confirmGenerateBtn" type="submit" class="btn btn-primary btn-sm">
                         <i class="bi bi-magic me-1"></i>Confirmar y generar borrador
                     </button>
                 </form>
+            </div>
+            <div id="generateDraftProgress"
+                 class="generate-progress-bar d-none"
+                 role="progressbar"
+                 aria-label="Generando borrador"
+                 aria-valuetext="Procesando borrador...">
+                <div class="progress-bar progress-bar-striped progress-bar-animated w-100"></div>
             </div>
         </div>
     </div>
@@ -907,5 +914,25 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 });
 {% endif %}
+
+(function () {
+    const form = document.getElementById("generateDraftForm");
+    const progress = document.getElementById("generateDraftProgress");
+    const submitBtn = document.getElementById("confirmGenerateBtn");
+    const modalEl = document.getElementById("confirmGenerateModal");
+    if (!form || !progress) return;
+
+    form.addEventListener("submit", function () {
+        progress.classList.remove("d-none");
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Generando borrador...';
+        }
+        if (modalEl) {
+            const closeBtn = modalEl.querySelector(".btn-close");
+            if (closeBtn) closeBtn.disabled = true;
+        }
+    });
+})();
 </script>
 {% endblock %}

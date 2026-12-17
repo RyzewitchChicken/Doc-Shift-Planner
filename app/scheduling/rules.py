@@ -1,3 +1,4 @@
+import calendar
 from datetime import date, timedelta
 from typing import Iterable
 
@@ -12,6 +13,7 @@ from app.scheduling.constants import (
     WORK_NIGHT_SHIFTS,
     effective_shift_hours,
     has_part_time_in_month,
+    has_vacation_in_month,
     is_blocked_outside_part_time,
 )
 
@@ -96,6 +98,7 @@ def validate_assignment(
     other_assigned_codes_on_date: set[str] | None = None,
     extra_shift_code: str | None = None,
     existing_extra_by_date: dict[date, str | None] | None = None,
+    enforce_weekly_guard_limit: bool = True,
 ) -> dict[str, list[str]]:
     """Validate assigning `shift_code` (+ optional `extra_shift_code`) to `user` on `target_date`.
 
@@ -109,6 +112,8 @@ def validate_assignment(
 
     unavail_list = list(unavailabilities or [])
     is_part_time = has_part_time_in_month(unavail_list, target_date.year, target_date.month)
+    has_vacation = has_vacation_in_month(unavail_list, target_date.year, target_date.month)
+    single_day_post_night_rest = is_part_time or has_vacation
     outside_part_time = is_blocked_outside_part_time(target_date, unavail_list)
 
     # Non-working credit / free codes (F, O, V, L, DL)
@@ -204,35 +209,58 @@ def validate_assignment(
     ):
         errors.append("Cumpleaños del médico: no trabaja y corresponde asignar O (6 h).")
 
-    # 3. Strict post-night rest: mandatory at least 2 full days off after a Night shift
-    for offset in (1, 2):
+    # 3. Strict post-night rest: 1 day (d+1) for part-time or vacation month, mandatory at least 2 days (d+1, d+2) otherwise
+    rest_offsets = (1,) if single_day_post_night_rest else (1, 2)
+    for offset in rest_offsets:
         prev_day = target_date - timedelta(days=offset)
         prev_main = existing_assignments_by_date.get(prev_day)
         prev_extra = extra_map.get(prev_day)
         if prev_main in NIGHT_EQUIVALENT_SHIFTS or prev_extra in NIGHT_EQUIVALENT_SHIFTS:
             prev_code = prev_main if prev_main in NIGHT_EQUIVALENT_SHIFTS else prev_extra
-            errors.append(
-                f"Descanso obligatorio: debe descansar al menos 2 días después de una Guardia Noche "
-                f"({prev_day.strftime('%d/%m')} tiene {prev_code})."
-            )
+            if is_part_time:
+                errors.append(
+                    f"Descanso obligatorio: en Tiempo parcial no puede trabajar el día siguiente a una Guardia Noche "
+                    f"({prev_day.strftime('%d/%m')} tiene {prev_code})."
+                )
+            elif has_vacation:
+                errors.append(
+                    f"Descanso obligatorio: en mes con Vacaciones no puede trabajar el día siguiente a una Guardia Noche "
+                    f"({prev_day.strftime('%d/%m')} tiene {prev_code})."
+                )
+            else:
+                errors.append(
+                    f"Descanso obligatorio: debe descansar al menos 2 días después de una Guardia Noche "
+                    f"({prev_day.strftime('%d/%m')} tiene {prev_code})."
+                )
             break
 
-    # 4. Assigning Night conflicts with any working shift within the next 2 days
+    # 4. Assigning Night conflicts with any working shift within the rest window (1 day PT/Vac, 2 days FT)
     if shift_code in NIGHT_EQUIVALENT_SHIFTS or (
         extra_shift_code and extra_shift_code in NIGHT_EQUIVALENT_SHIFTS
     ):
-        for offset in (1, 2):
+        for offset in rest_offsets:
             next_day = target_date + timedelta(days=offset)
             next_shift = existing_assignments_by_date.get(next_day)
             if next_shift and next_shift not in CREDIT_SHIFTS:
-                errors.append(
-                    f"Conflicto de descanso obligatorio: debe haber al menos 2 días libres tras Guardia Noche "
-                    f"({next_day.strftime('%d/%m')} ya tiene {next_shift})."
-                )
+                if is_part_time:
+                    errors.append(
+                        f"Conflicto de descanso obligatorio: en Tiempo parcial debe tener libre el día siguiente tras Guardia Noche "
+                        f"({next_day.strftime('%d/%m')} ya tiene {next_shift})."
+                    )
+                elif has_vacation:
+                    errors.append(
+                        f"Conflicto de descanso obligatorio: en mes con Vacaciones debe tener libre el día siguiente tras Guardia Noche "
+                        f"({next_day.strftime('%d/%m')} ya tiene {next_shift})."
+                    )
+                else:
+                    errors.append(
+                        f"Conflicto de descanso obligatorio: debe haber al menos 2 días libres tras Guardia Noche "
+                        f"({next_day.strftime('%d/%m')} ya tiene {next_shift})."
+                    )
                 break
 
-    # 4b. Soft preference: 3 days rest optimal after a Night shift whenever possible
-    if shift_code not in CREDIT_SHIFTS:
+    # 4b. Soft preference: 3 days rest optimal after a Night shift whenever possible (non-PT, non-vacation FT only)
+    if not single_day_post_night_rest and shift_code not in CREDIT_SHIFTS:
         prev3_day = target_date - timedelta(days=3)
         prev3_main = existing_assignments_by_date.get(prev3_day)
         prev3_extra = extra_map.get(prev3_day)
@@ -244,8 +272,9 @@ def validate_assignment(
                 f"Descanso post-guardia nocturna corto: se recomienda idealmente 3 días libres tras una Guardia Noche "
                 f"({prev3_day.strftime('%d/%m')} tiene {prev3_code})."
             )
-    if shift_code in NIGHT_EQUIVALENT_SHIFTS or (
-        extra_shift_code and extra_shift_code in NIGHT_EQUIVALENT_SHIFTS
+    if not single_day_post_night_rest and (
+        shift_code in NIGHT_EQUIVALENT_SHIFTS
+        or (extra_shift_code and extra_shift_code in NIGHT_EQUIVALENT_SHIFTS)
     ):
         next3_day = target_date + timedelta(days=3)
         next3_shift = existing_assignments_by_date.get(next3_day)
@@ -351,6 +380,42 @@ def validate_assignment(
                     "El turno AD solo se puede asignar máximo 1 vez por semana para cada médico."
                 )
 
+        month_days_count = calendar.monthrange(target_date.year, target_date.month)[1]
+        month_iso_weeks = len(
+            {
+                date(target_date.year, target_date.month, d_num).isocalendar()[:2]
+                for d_num in range(1, month_days_count + 1)
+            }
+        )
+        explicit_gd_days = sum(
+            quota_map[qc].target_days
+            for qc in WORK_DAY_SHIFTS
+            if quota_map.get(qc) is not None
+            and quota_map[qc].can_work
+            and quota_map[qc].target_days
+            and quota_map[qc].target_days > 0
+        )
+        explicit_gn_days = sum(
+            quota_map[qc].target_days
+            for qc in WORK_NIGHT_SHIFTS
+            if quota_map.get(qc) is not None
+            and quota_map[qc].can_work
+            and quota_map[qc].target_days
+            and quota_map[qc].target_days > 0
+        )
+        any_gd_enabled = any(
+            quota_map.get(qc) is None or quota_map[qc].can_work for qc in WORK_DAY_SHIFTS
+        )
+        any_gn_enabled = any(
+            quota_map.get(qc) is None or quota_map[qc].can_work for qc in WORK_NIGHT_SHIFTS
+        )
+        gd_quota_exceeds_weeks = (explicit_gd_days > month_iso_weeks) or bool(
+            guard_pool and not any_gn_enabled and guard_pool > month_iso_weeks
+        )
+        gn_quota_exceeds_weeks = (explicit_gn_days > month_iso_weeks) or bool(
+            guard_pool and not any_gd_enabled and guard_pool > month_iso_weeks
+        )
+
         if not is_part_time and code in WORK_DAY_SHIFTS:
             target_iso_week = target_date.isocalendar()[:2]
             has_week_gd = any(
@@ -362,9 +427,14 @@ def validate_assignment(
                 for d, c in existing_assignments_by_date.items()
             )
             if has_week_gd:
-                warnings.append(
-                    "Aviso: el médico ya tiene una Guardia Día (GD*) en esta semana (se recomienda máximo 1 GD* por semana)."
-                )
+                if not enforce_weekly_guard_limit or gd_quota_exceeds_weeks:
+                    warnings.append(
+                        "Aviso: el médico ya tiene una Guardia Día (GD*) en esta semana (se recomienda máximo 1 GD* por semana)."
+                    )
+                else:
+                    errors.append(
+                        "Límite semanal: no se puede asignar más de 1 Guardia Día (GD*) por semana al mismo médico."
+                    )
         elif not is_part_time and code in WORK_NIGHT_SHIFTS:
             target_iso_week = target_date.isocalendar()[:2]
             has_week_gn = any(
@@ -376,9 +446,14 @@ def validate_assignment(
                 for d, c in existing_assignments_by_date.items()
             )
             if has_week_gn:
-                warnings.append(
-                    "Aviso: el médico ya tiene una Guardia Noche (GN*) en esta semana (se recomienda máximo 1 GN* por semana)."
-                )
+                if not enforce_weekly_guard_limit or gn_quota_exceeds_weeks:
+                    warnings.append(
+                        "Aviso: el médico ya tiene una Guardia Noche (GN*) en esta semana (se recomienda máximo 1 GN* por semana)."
+                    )
+                else:
+                    errors.append(
+                        "Límite semanal: no se puede asignar más de 1 Guardia Noche (GN*) por semana al mismo médico."
+                    )
 
         if rule is not None and rule.morning_only and code not in WORK_MORNING_SHIFTS:
             if q is None or q.can_work:

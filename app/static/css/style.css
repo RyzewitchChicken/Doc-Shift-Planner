@@ -645,3 +645,16 @@ body {
     border: none;
     border-radius: 0 0 0.75rem 0.75rem;
 }
+
+/* Thin bottom-border progress bar for Generar borrador modal */
+.generate-progress-bar {
+    height: 5px;
+    width: 100%;
+    background-color: var(--ui-surface-muted);
+    overflow: hidden;
+}
+
+.generate-progress-bar .progress-bar {
+    height: 100%;
+    background-color: var(--ui-ink);
+}

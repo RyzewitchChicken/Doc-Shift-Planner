@@ -383,27 +383,27 @@ def test_pooled_guard_target_days_validation_and_helpers():
     assert is_unrestricted_for_guards(doc_pool) is False
     assert can_doctor_work_night_guards(doc_pool) is True
 
-    # Under pool cap (3 guards assigned) -> 4th guard (GD1 or GN) allowed
+    # Under pool cap (3 guards assigned across weeks 49 & 50) -> 4th guard (GD1 or GN) allowed
     three_guards = {
         date(2026, 12, 1): "GD",
         date(2026, 12, 2): "GN",
-        date(2026, 12, 5): "GD1",
+        date(2026, 12, 8): "GD1",
     }
-    assert validate_assignment(doc_pool, date(2026, 12, 6), "GN", three_guards, set(), [])["errors"] == []
+    assert validate_assignment(doc_pool, date(2026, 12, 9), "GN", three_guards, set(), [])["errors"] == []
 
-    # At pool cap (4 guards assigned) -> 5th guard blocked under morning_only
+    # At pool cap (4 guards assigned across weeks 49 & 50) -> 5th guard in week 51 blocked under morning_only
     four_guards = {
         date(2026, 12, 1): "GD",
         date(2026, 12, 2): "GN",
-        date(2026, 12, 5): "GD1",
-        date(2026, 12, 6): "GN",
+        date(2026, 12, 8): "GD1",
+        date(2026, 12, 9): "GN",
     }
-    res_over = validate_assignment(doc_pool, date(2026, 12, 9), "GD", four_guards, set(), [])
+    res_over = validate_assignment(doc_pool, date(2026, 12, 15), "GD", four_guards, set(), [])
     assert any("Límite mensual de guardias alcanzado" in e for e in res_over["errors"])
 
     # Without morning_only, exceeding guard_target_days emits a warning
     doc_pool.profile_rule.morning_only = False
-    res_warn = validate_assignment(doc_pool, date(2026, 12, 9), "GN", four_guards, set(), [])
+    res_warn = validate_assignment(doc_pool, date(2026, 12, 15), "GN", four_guards, set(), [])
     assert res_warn["errors"] == []
     assert any("cupo configurado de 4" in w for w in res_warn["warnings"])
 
@@ -469,22 +469,20 @@ def test_weekly_guard_limit_emits_warning_for_full_time_and_skips_part_time():
     # Dec 7 (Mon), Dec 8 (Tue), Dec 11 (Fri), and Dec 12 (Sat) are all in ISO week 50 of 2026
     existing = {date(2026, 12, 7): "GD", date(2026, 12, 8): "GN"}
 
-    # Second GD* in the same ISO week emits soft warning (no hard error; d+3 respects mandatory 2-day rest)
+    # Second GD* in the same ISO week is strictly blocked as a hard error for full-time doctors
     res_gd = validate_assignment(doc, date(2026, 12, 11), "GD1", existing, set(), [])
-    assert res_gd["errors"] == []
-    assert any("máximo 1 GD* por semana" in w for w in res_gd["warnings"])
+    assert any("más de 1 Guardia Día (GD*) por semana" in e for e in res_gd["errors"])
 
-    # Second GN* in the same ISO week emits soft warning (no hard error)
+    # Second GN* in the same ISO week is strictly blocked as a hard error for full-time doctors
     res_gn = validate_assignment(doc, date(2026, 12, 12), "GN1", existing, set(), [])
-    assert res_gn["errors"] == []
-    assert any("máximo 1 GN* por semana" in w for w in res_gn["warnings"])
+    assert any("más de 1 Guardia Noche (GN*) por semana" in e for e in res_gn["errors"])
 
-    # Different ISO week (Dec 14 is week 51) has no weekly warning
+    # Different ISO week (Dec 14 is week 51) has no weekly error or warning
     res_next_wk = validate_assignment(doc, date(2026, 12, 14), "GD1", existing, set(), [])
     assert res_next_wk["errors"] == []
-    assert not any("máximo 1 GD* por semana" in w for w in res_next_wk["warnings"])
+    assert not any("por semana" in w for w in res_next_wk["warnings"])
 
-    # Part-time doctor skips weekly GD*/GN* warnings
+    # Part-time doctor skips weekly GD*/GN* errors and warnings
     pt = Unavailability(
         start_date=date(2026, 12, 1),
         end_date=date(2026, 12, 15),
@@ -525,6 +523,60 @@ def test_post_night_two_day_rest_emits_warning_not_error():
     res_d4 = validate_assignment(doc, date(2026, 12, 5), "CI", gn_only, set(), [])
     assert res_d4["errors"] == []
     assert not any("3 días libres" in w for w in res_d4["warnings"])
+
+    # Part-time doctor: only d+1 rest is mandatory; d+2 and d+3 have zero errors and zero warnings
+    pt = Unavailability(
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 15),
+        reason="Tiempo parcial",
+        part_time_hours=90,
+    )
+    gn_pt = {date(2026, 12, 8): "GN"}
+    res_pt_d1 = validate_assignment(doc, date(2026, 12, 9), "CI", gn_pt, set(), [pt])
+    assert any("día siguiente" in e for e in res_pt_d1["errors"])
+    res_pt_d2 = validate_assignment(doc, date(2026, 12, 10), "CI", gn_pt, set(), [pt])
+    assert res_pt_d2["errors"] == []
+    assert res_pt_d2["warnings"] == []
+    res_pt_d3 = validate_assignment(doc, date(2026, 12, 11), "CI", gn_pt, set(), [pt])
+    assert res_pt_d3["errors"] == []
+    assert res_pt_d3["warnings"] == []
+
+    # Reverse check in part-time: assigning GN on Dec 8 conflicts with Dec 9 only, not Dec 10/11
+    res_pt_rev_d1 = validate_assignment(
+        doc, date(2026, 12, 8), "GN", {date(2026, 12, 9): "CI"}, set(), [pt]
+    )
+    assert any("día siguiente" in e for e in res_pt_rev_d1["errors"])
+    res_pt_rev_d2 = validate_assignment(
+        doc, date(2026, 12, 8), "GN", {date(2026, 12, 10): "CI"}, set(), [pt]
+    )
+    assert res_pt_rev_d2["errors"] == []
+    assert res_pt_rev_d2["warnings"] == []
+
+    # Vacation doctor: only d+1 rest is mandatory; d+2 and d+3 have zero errors and zero warnings
+    vac = Unavailability(
+        start_date=date(2026, 12, 20),
+        end_date=date(2026, 12, 31),
+        reason="Vacaciones",
+    )
+    gn_vac = {date(2026, 12, 8): "GN"}
+    res_vac_d1 = validate_assignment(doc, date(2026, 12, 9), "CI", gn_vac, set(), [vac])
+    assert any("día siguiente" in e for e in res_vac_d1["errors"])
+    res_vac_d2 = validate_assignment(doc, date(2026, 12, 10), "CI", gn_vac, set(), [vac])
+    assert res_vac_d2["errors"] == []
+    assert res_vac_d2["warnings"] == []
+    res_vac_d3 = validate_assignment(doc, date(2026, 12, 11), "CI", gn_vac, set(), [vac])
+    assert res_vac_d3["errors"] == []
+    assert res_vac_d3["warnings"] == []
+
+    res_vac_rev_d1 = validate_assignment(
+        doc, date(2026, 12, 8), "GN", {date(2026, 12, 9): "CI"}, set(), [vac]
+    )
+    assert any("día siguiente" in e for e in res_vac_rev_d1["errors"])
+    res_vac_rev_d2 = validate_assignment(
+        doc, date(2026, 12, 8), "GN", {date(2026, 12, 10): "CI"}, set(), [vac]
+    )
+    assert res_vac_rev_d2["errors"] == []
+    assert res_vac_rev_d2["warnings"] == []
 
 
 def test_no_gn_day_before_vacation_start():

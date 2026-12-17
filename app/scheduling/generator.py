@@ -185,6 +185,17 @@ def _run_single_generation_pass(
         for doc in doctors
         if has_part_time_in_month(unavail_by_user[doc.id], year, month)
     }
+    vacation_doc_ids = {
+        doc.id
+        for doc in doctors
+        if any(
+            u.reason == "Vacaciones"
+            and u.start_date <= last_day
+            and u.end_date >= first_day
+            for u in unavail_by_user[doc.id]
+        )
+    }
+    single_day_rest_doc_ids = part_time_doc_ids | vacation_doc_ids
     unrestricted_guard_ids = {
         doc.id
         for doc in doctors
@@ -379,7 +390,8 @@ def _run_single_generation_pass(
         return existing is None or existing == "F"
 
     def _has_mandatory_post_night_rest(doc_id: int, cur_date: date) -> bool:
-        for off in (1, 2):
+        offsets = (1,) if doc_id in single_day_rest_doc_ids else (1, 2)
+        for off in offsets:
             p_d = cur_date - timedelta(days=off)
             if (
                 assignments_by_user[doc_id].get(p_d) in WORK_NIGHT_SHIFTS
@@ -554,8 +566,14 @@ def _run_single_generation_pass(
         if added_code in SINGLE_SLOT_GUARD_SHIFTS:
             taken_guards_by_date[cur_date].add(added_code)
 
+    enforce_weekly_now = False
+
     def can_assign(
-        doc: User, cur_date: date, code: str, max_hours: int | None = None
+        doc: User,
+        cur_date: date,
+        code: str,
+        max_hours: int | None = None,
+        enforce_weekly_guard_limit: bool | None = None,
     ) -> bool:
         if not is_slot_available(doc.id, cur_date):
             return False
@@ -563,7 +581,10 @@ def _run_single_generation_pass(
             return False
         if code in WORK_NIGHT_SHIFTS and (
             (cur_date + timedelta(days=1)) in vacation_boundary_dates_by_user[doc.id]
-            or (cur_date + timedelta(days=2)) in vacation_boundary_dates_by_user[doc.id]
+            or (
+                doc.id not in single_day_rest_doc_ids
+                and (cur_date + timedelta(days=2)) in vacation_boundary_dates_by_user[doc.id]
+            )
         ):
             return False
         if (
@@ -584,6 +605,11 @@ def _run_single_generation_pass(
             unavailabilities=unavail_by_user[doc.id],
             other_assigned_codes_on_date=taken_guards_by_date[cur_date],
             existing_extra_by_date=extra_by_user[doc.id],
+            enforce_weekly_guard_limit=(
+                enforce_weekly_now
+                if enforce_weekly_guard_limit is None
+                else enforce_weekly_guard_limit
+            ),
         )
         return len(res["errors"]) == 0
 
@@ -681,13 +707,15 @@ def _run_single_generation_pass(
         return (max(gd_ov, gn_ov), gd_ov + gn_ov)
 
     def is_post_night_second_rest_day(doc_id: int, cur_date: date) -> bool:
+        if doc_id in single_day_rest_doc_ids:
+            return False
         prev3_d = cur_date - timedelta(days=3)
         prev3_main = assignments_by_user[doc_id].get(prev3_d)
         prev3_ext = extra_by_user[doc_id].get(prev3_d)
         return prev3_main in WORK_NIGHT_SHIFTS or prev3_ext in WORK_NIGHT_SHIFTS
 
     def post_night_second_rest_penalty(doc_id: int, cur_date: date, code: str) -> int:
-        if code in CREDIT_SHIFTS:
+        if code in CREDIT_SHIFTS or doc_id in single_day_rest_doc_ids:
             return 0
         pen = 1 if is_post_night_second_rest_day(doc_id, cur_date) else 0
         if code in WORK_NIGHT_SHIFTS:
@@ -757,15 +785,21 @@ def _run_single_generation_pass(
         return best_len, best_start, best_end
 
     def max_blank_streak_sim(
-        doc_id: int, remove_d: date | None = None, add_d: date | None = None
+        doc_id: int,
+        remove_d: date | None = None,
+        add_d: date | None = None,
+        remove_dates: set[date] | None = None,
+        add_dates: set[date] | None = None,
     ) -> int:
+        rem = remove_dates if remove_dates is not None else ({remove_d} if remove_d is not None else set())
+        add = add_dates if add_dates is not None else ({add_d} if add_d is not None else set())
         dmap = assignments_by_user[doc_id]
         best_len = 0
         cur_len = 0
         for d in all_dates:
-            if d == add_d:
+            if d in add:
                 cur_len = 0
-            elif d == remove_d or dmap.get(d) is None:
+            elif d in rem or dmap.get(d) is None:
                 cur_len += 1
                 if cur_len > best_len:
                     best_len = cur_len
@@ -885,7 +919,8 @@ def _run_single_generation_pass(
             blocked_set.update(extra_blocked)
         if code in WORK_NIGHT_SHIFTS:
             blocked_set.add(blocked_date + timedelta(days=1))
-            blocked_set.add(blocked_date + timedelta(days=2))
+            if doc.id not in single_day_rest_doc_ids:
+                blocked_set.add(blocked_date + timedelta(days=2))
         rule = doc.profile_rule
         doc_weekdays = rule.allowed_weekdays_set if rule else {0, 1, 2, 3, 4, 5, 6}
         doc_works_hol = rule.works_holidays if rule else (not doc.no_holidays)
@@ -965,7 +1000,8 @@ def _run_single_generation_pass(
         if guard_date.weekday() != 6 and guard_date not in holidays_set:
             affected.append(guard_date)
         if guard_code in WORK_NIGHT_SHIFTS:
-            for off in (1, 2):
+            offsets = (1,) if guard_doc_id in single_day_rest_doc_ids else (1, 2)
+            for off in offsets:
                 nxt = guard_date + timedelta(days=off)
                 if first_day <= nxt <= last_day and nxt.weekday() != 6 and nxt not in holidays_set:
                     affected.append(nxt)
@@ -1091,7 +1127,10 @@ def _run_single_generation_pass(
             return False
         if (
             (gn_date + timedelta(days=1)) in vacation_boundary_dates_by_user[doc.id]
-            or (gn_date + timedelta(days=2)) in vacation_boundary_dates_by_user[doc.id]
+            or (
+                doc.id not in single_day_rest_doc_ids
+                and (gn_date + timedelta(days=2)) in vacation_boundary_dates_by_user[doc.id]
+            )
         ):
             return False
         if gn_code in taken_guards_by_date[gn_date]:
@@ -1106,8 +1145,9 @@ def _run_single_generation_pass(
         gn_blocked = {
             gn_date,
             gn_date + timedelta(days=1),
-            gn_date + timedelta(days=2),
         }
+        if doc.id not in single_day_rest_doc_ids:
+            gn_blocked.add(gn_date + timedelta(days=2))
         if not quota_weekday_capacity_ok(
             doc, gd_date, gd_code, extra_blocked=gn_blocked
         ) or not quota_weekday_capacity_ok(doc, gn_date, gn_code, extra_blocked={gd_date}):
@@ -1116,12 +1156,7 @@ def _run_single_generation_pass(
             rem_h_after = target_hours[doc.id] - (hours_by_user[doc.id] + d1 + d2)
             open_after = _open_work_days_count(
                 doc,
-                extra_blocked={
-                    gd_date,
-                    gn_date,
-                    gn_date + timedelta(days=1),
-                    gn_date + timedelta(days=2),
-                },
+                extra_blocked={gd_date} | gn_blocked,
             )
             max_per_day = (
                 6
@@ -1148,6 +1183,7 @@ def _run_single_generation_pass(
             unavailabilities=unavail_by_user[doc.id],
             other_assigned_codes_on_date=taken_guards_by_date[gn_date],
             existing_extra_by_date=extra_by_user[doc.id],
+            enforce_weekly_guard_limit=enforce_weekly_now,
         )
         taken_guards_by_date[gd_date].discard(gd_code)
         if prev_gd is None:
@@ -1229,7 +1265,6 @@ def _run_single_generation_pass(
                     placed_delta += net_hour_delta(doc.id, pd, pc)
                     if pc in WORK_NIGHT_SHIFTS:
                         blocked.add(pd + timedelta(days=1))
-                        blocked.add(pd + timedelta(days=2))
                 open_after: list[date] = []
                 rule = doc.profile_rule
                 allowed_wd = rule.allowed_weekdays_set if rule else {0, 1, 2, 3, 4, 5, 6}
@@ -1259,7 +1294,7 @@ def _run_single_generation_pass(
                             or extra_by_user[doc.id].get(rd - timedelta(days=off))
                             in WORK_NIGHT_SHIFTS
                         )
-                        for off in (1, 2)
+                        for off in (1,)
                     ):
                         continue
                     open_after.append(rd)
@@ -1292,7 +1327,7 @@ def _run_single_generation_pass(
                                 assignments_by_user[doc.id].get(dt + timedelta(days=off))
                                 not in (None, *CREDIT_SHIFTS)
                             )
-                            for off in (1, 2)
+                            for off in (1,)
                         )
 
                     for i in range(n - 1, -1, -1):
@@ -1306,7 +1341,7 @@ def _run_single_generation_pass(
                                 best = max(best, 12 + dp[i + 1])
                             elif _gn_slot_open(d):
                                 gn_h = 18 if (allow_combos and is_ms) else 12
-                                best = max(best, gn_h + dp[i + 3])
+                                best = max(best, gn_h + dp[i + 2])
                             if (
                                 doc_needs_gn
                                 and i + 1 < n
@@ -1316,7 +1351,7 @@ def _run_single_generation_pass(
                                 nd = range_dates[i + 1]
                                 n_ms = nd.weekday() != 6 and nd not in holidays_set
                                 pair_h = 12 + (18 if (allow_combos and n_ms) else 12)
-                                best = max(best, pair_h + dp[i + 4])
+                                best = max(best, pair_h + dp[i + 3])
                         dp[i] = best
                     return dp[0]
 
@@ -1688,8 +1723,11 @@ def _run_single_generation_pass(
                             placed_b = True
                             break
                 if not placed_b:
-                    g_opts = WORK_DAY_SHIFTS if doc.id not in can_work_gn_ids or b_day == last_day else WORK_NIGHT_SHIFTS
-                    for g_c in g_opts + tuple(c for c in SINGLE_SLOT_GUARD_SHIFTS if c not in g_opts):
+                    if doc.id in can_work_gn_ids and b_day < last_day:
+                        g_candidates = WORK_NIGHT_SHIFTS
+                    else:
+                        g_candidates = WORK_DAY_SHIFTS + WORK_NIGHT_SHIFTS
+                    for g_c in g_candidates:
                         if can_assign(doc, b_day, g_c) and quota_weekday_capacity_ok(doc, b_day, g_c):
                             record_assignment(doc, b_day, g_c)
                             placed_b = True
@@ -1705,7 +1743,8 @@ def _run_single_generation_pass(
         if code not in WORK_NIGHT_SHIFTS:
             return 0
         lost_days = 0
-        for off in (1, 2):
+        rest_offsets = (1,) if doc.id in single_day_rest_doc_ids else (1, 2)
+        for off in rest_offsets:
             nxt = cur_date + timedelta(days=off)
             if nxt <= last_day and _is_basic_morning_day(doc, nxt):
                 lost_days += 1
@@ -2378,7 +2417,7 @@ def _run_single_generation_pass(
                 and any(
                     gn_date + timedelta(days=off) <= last_day
                     and _is_basic_morning_day(doc, gn_date + timedelta(days=off))
-                    for off in (1, 2)
+                    for off in ((1,) if doc.id in single_day_rest_doc_ids else (1, 2))
                 )
             )
             else 0
@@ -2397,8 +2436,14 @@ def _run_single_generation_pass(
             if (below_k == 0 and day_restricted_doc and workday_rest_loss == 0 and avoid_last_day_gn == 0)
             else 1
         )
+        vac_guard_deprio = (
+            1 if (doc.id in vacation_doc_ids and has_6h_map[doc.id] and cur_p >= 1) else 0
+        )
+        above_k1 = 1 if cur_p >= k_target + 1 else 0
         return (
+            vac_guard_deprio,
             below_k,
+            above_k1,
             avoid_rest_loss,
             preserve_free_day_prio,
             weekly_pair_overflow_penalty(doc.id, gd_date, gn_date),
@@ -3122,9 +3167,9 @@ def _run_single_generation_pass(
                 else 0
             )
             return (
+                weekly_guard_overflow_penalty(doc.id, cur_d, gd_c),
                 0 if gd_cnt < gn_cnt else 1,
                 max(0, gd_cnt - gn_cnt),
-                weekly_guard_overflow_penalty(doc.id, cur_d, gd_c),
                 adj_gd,
                 1 if (is_sun and sun_hits >= 2) else 0,
                 consec_sun,
@@ -3720,6 +3765,310 @@ def _run_single_generation_pass(
                 break
 
     # ------------------------------------------------------------------
+    # Phase 2E.2: Strict Weekly Guard Cap Enforcement (<= 1 GD*, <= 1 GN* / ISO week)
+    # After Phase 2E global de-clumping, enable hard weekly guard caps for all subsequent
+    # phases and trim any leftover excess non-part-time guards (removing full pairs on
+    # Night-capable doctors so GD* -> GN* remains intact).
+    # ------------------------------------------------------------------
+    enforce_weekly_now = True
+    month_iso_weeks = len({d.isocalendar()[:2] for d in all_dates})
+    protected_weekly_keys = pre_existing_keys | protected_group_keys | protected_boundary_keys
+    for doc in doctors:
+        if doc.id in part_time_doc_ids:
+            continue
+        q_doc = quota_maps[doc.id]
+        explicit_gd_days = sum(
+            q_doc[qc].target_days
+            for qc in WORK_DAY_SHIFTS
+            if q_doc.get(qc) is not None
+            and q_doc[qc].can_work
+            and q_doc[qc].target_days
+            and q_doc[qc].target_days > 0
+        )
+        explicit_gn_days = sum(
+            q_doc[qc].target_days
+            for qc in WORK_NIGHT_SHIFTS
+            if q_doc.get(qc) is not None
+            and q_doc[qc].can_work
+            and q_doc[qc].target_days
+            and q_doc[qc].target_days > 0
+        )
+        any_gd_en = any(q_doc.get(qc) is None or q_doc[qc].can_work for qc in WORK_DAY_SHIFTS)
+        any_gn_en = any(q_doc.get(qc) is None or q_doc[qc].can_work for qc in WORK_NIGHT_SHIFTS)
+        pool_g = guard_pool_target(doc.id)
+        gd_quota_exceeds = (explicit_gd_days > month_iso_weeks) or bool(
+            pool_g and not any_gn_en and pool_g > month_iso_weeks
+        )
+        gn_quota_exceeds = (explicit_gn_days > month_iso_weeks) or bool(
+            pool_g and not any_gd_en and pool_g > month_iso_weeks
+        )
+        if gd_quota_exceeds and gn_quota_exceeds:
+            continue
+
+        while True:
+            wk_gd_dates: dict[tuple[int, int], list[date]] = defaultdict(list)
+            wk_gn_dates: dict[tuple[int, int], list[date]] = defaultdict(list)
+            for dt in all_dates:
+                c = assignments_by_user[doc.id].get(dt)
+                ec = extra_by_user[doc.id].get(dt)
+                wk = dt.isocalendar()[:2]
+                if c in WORK_DAY_SHIFTS:
+                    wk_gd_dates[wk].append(dt)
+                if c in WORK_NIGHT_SHIFTS or ec in WORK_NIGHT_SHIFTS:
+                    wk_gn_dates[wk].append(dt)
+
+            excess_gd_wks = (
+                set() if gd_quota_exceeds else {wk for wk, ds in wk_gd_dates.items() if len(ds) > 1}
+            )
+            excess_gn_wks = (
+                set() if gn_quota_exceeds else {wk for wk, ds in wk_gn_dates.items() if len(ds) > 1}
+            )
+            if not excess_gd_wks and not excess_gn_wks:
+                break
+
+            trim_cands: list[tuple[tuple, list[date]]] = []
+            seen_rem_sets: set[tuple[date, ...]] = set()
+            for dt in all_dates:
+                wk = dt.isocalendar()[:2]
+                c = assignments_by_user[doc.id].get(dt)
+                if c is None:
+                    continue
+                is_gd_ex = c in WORK_DAY_SHIFTS and wk in excess_gd_wks
+                is_gn_ex = c in WORK_NIGHT_SHIFTS and wk in excess_gn_wks
+                if not is_gd_ex and not is_gn_ex:
+                    continue
+
+                rem_dates: list[date] = []
+                gd_ref_c = c if c in WORK_DAY_SHIFTS else None
+                if is_gd_ex:
+                    nxt = dt + timedelta(days=1)
+                    if (
+                        doc.id in can_work_gn_ids
+                        and nxt <= last_day
+                        and assignments_by_user[doc.id].get(nxt) in WORK_NIGHT_SHIFTS
+                    ):
+                        rem_dates = [dt, nxt]
+                    else:
+                        rem_dates = [dt]
+                else:
+                    prv = dt - timedelta(days=1)
+                    prv_c = assignments_by_user[doc.id].get(prv)
+                    if prv >= first_day and prv_c in WORK_DAY_SHIFTS:
+                        rem_dates = [prv, dt]
+                        gd_ref_c = prv_c
+                    else:
+                        rem_dates = [dt]
+
+                key_tuple = tuple(rem_dates)
+                if key_tuple in seen_rem_sets:
+                    continue
+                seen_rem_sets.add(key_tuple)
+                if any((doc.id, rd) in protected_weekly_keys for rd in rem_dates):
+                    continue
+
+                drops_below_min = 0
+                for rd in rem_dates:
+                    rc = assignments_by_user[doc.id].get(rd)
+                    if rc in WORK_DAY_SHIFTS:
+                        cur_gd = sum(1 for x in taken_guards_by_date[rd] if x in WORK_DAY_SHIFTS)
+                        if cur_gd <= MIN_GD_DAILY:
+                            drops_below_min = 1
+                    elif rc in WORK_NIGHT_SHIFTS:
+                        cur_gn = sum(1 for x in taken_guards_by_date[rd] if x in WORK_NIGHT_SHIFTS)
+                        if cur_gn <= MIN_GN_DAILY:
+                            drops_below_min = 1
+                if use_standalone_3rd_gd_mode and drops_below_min:
+                    continue
+                reduces_both = (
+                    1
+                    if (
+                        len(rem_dates) == 2
+                        and rem_dates[0].isocalendar()[:2] in excess_gd_wks
+                        and rem_dates[1].isocalendar()[:2] in excess_gn_wks
+                    )
+                    else 0
+                )
+                hol_hit = 1 if any(rd in holidays_set for rd in rem_dates) else 0
+                taken_tot = sum(len(taken_guards_by_date[rd]) for rd in rem_dates)
+                sc = (
+                    drops_below_min,
+                    -reduces_both,
+                    hol_hit,
+                    0 if gd_ref_c == "GD2" else 1,
+                    -taken_tot,
+                    rem_dates[0].day,
+                )
+                trim_cands.append((sc, rem_dates))
+
+            if not trim_cands:
+                break
+            trim_cands.sort(key=lambda item: item[0])
+            for rd in trim_cands[0][1]:
+                remove_assignment(doc, rd, restore_holiday_f=True)
+
+    # ------------------------------------------------------------------
+    # Phase 2E.3: Post-Trim Weekly-Compliant Guard Pair Refill
+    # Closes any open (GD*, next-day GN*) deficit created by Phase 2E.2
+    # using doctors with 0 guards in that week under enforce_weekly_now=True.
+    # ------------------------------------------------------------------
+    if allow_extra_guard_pairs:
+        for _ in range(2):
+            refilled_2e3 = False
+            for cur_date in all_dates[:-1]:
+                if not can_complete_all_guards and available_guard_budget() < 36:
+                    break
+                m_gds, _ = date_guard_deficits(cur_date)
+                nxt = cur_date + timedelta(days=1)
+                for gd_code in m_gds:
+                    if gd_code in taken_guards_by_date[cur_date]:
+                        continue
+                    if not can_complete_all_guards and available_guard_budget() < 36:
+                        break
+                    gn_pref = gd_code.replace("D", "N")
+                    gn_opts = [gn_pref] + [c for c in ("GN", "GN1", "GN2") if c != gn_pref]
+                    open_gns = [c for c in gn_opts if c not in taken_guards_by_date[nxt]]
+                    if not open_gns:
+                        continue
+                    refill_cands = []
+                    for gn_code in open_gns:
+                        for doc in pair_pool_docs:
+                            if can_assign_guard_pair(doc, cur_date, gd_code, nxt, gn_code):
+                                refill_cands.append(
+                                    (doc_pair_score(doc, cur_date, gd_code, nxt, gn_code), doc, gn_code)
+                                )
+                    if refill_cands:
+                        refill_cands.sort(key=lambda item: item[0])
+                        _, chosen_doc, chosen_gn = refill_cands[0]
+                        place_guard_pair(chosen_doc, cur_date, gd_code, nxt, chosen_gn)
+                        refilled_2e3 = True
+                        continue
+
+                    # 1-step donor hand-off fallback under enforce_weekly_now=True
+                    donor_pairs: list[tuple[User, date, str, date, str]] = []
+                    for p_doc in pair_pool_docs:
+                        pmap = assignments_by_user[p_doc.id]
+                        for d_cand in all_dates[:-1]:
+                            if d_cand == cur_date:
+                                continue
+                            c_gd = pmap.get(d_cand)
+                            if c_gd not in WORK_DAY_SHIFTS:
+                                continue
+                            d_gn = d_cand + timedelta(days=1)
+                            c_gn = pmap.get(d_gn)
+                            if c_gn not in WORK_NIGHT_SHIFTS:
+                                continue
+                            if (p_doc.id, d_cand) in protected_weekly_keys or (
+                                p_doc.id,
+                                d_gn,
+                            ) in protected_weekly_keys:
+                                continue
+                            donor_pairs.append((p_doc, d_cand, c_gd, d_gn, c_gn))
+
+                    repaired_2e3 = False
+                    for donor, gd_d, gd_c, gn_d, gn_c in donor_pairs:
+                        if (
+                            assignments_by_user[donor.id].get(gd_d) != gd_c
+                            or assignments_by_user[donor.id].get(gn_d) != gn_c
+                        ):
+                            continue
+                        remove_assignment(donor, gd_d)
+                        remove_assignment(donor, gn_d)
+                        chosen_gn_donor = None
+                        for gn_code in open_gns:
+                            if can_assign_guard_pair(
+                                donor, cur_date, gd_code, nxt, gn_code, enforce_budget=False
+                            ):
+                                chosen_gn_donor = gn_code
+                                break
+                        if chosen_gn_donor is not None:
+                            recv_cands = [
+                                (
+                                    doc_pair_score(r, gd_d, gd_c, gn_d, gn_c),
+                                    r,
+                                )
+                                for r in pair_pool_docs
+                                if r.id != donor.id
+                                and can_assign_guard_pair(
+                                    r, gd_d, gd_c, gn_d, gn_c, enforce_budget=True
+                                )
+                            ]
+                            if recv_cands:
+                                recv_cands.sort(key=lambda item: item[0])
+                                receiver = recv_cands[0][1]
+                                place_guard_pair(receiver, gd_d, gd_c, gn_d, gn_c)
+                                place_guard_pair(donor, cur_date, gd_code, nxt, chosen_gn_donor)
+                                repaired_2e3 = True
+                                refilled_2e3 = True
+                                break
+                        record_assignment(donor, gd_d, gd_c)
+                        record_assignment(donor, gn_d, gn_c)
+            if not refilled_2e3:
+                break
+
+    # ------------------------------------------------------------------
+    # Phase 2E.4: Unrestricted Guard-Count Balance
+    # Ensures fully unrestricted doctors (without unavailabilities/birthday F/O) stay
+    # within max(GD*) - min(GD*) <= 1 under strict enforce_weekly_now=True.
+    # ------------------------------------------------------------------
+    bal_docs = [
+        d
+        for d in doctors
+        if d.id in full_unrestricted_ids
+        and not unavail_by_user[d.id]
+        and not (d.birth_date and d.no_birthday)
+    ]
+    while len(bal_docs) >= 2:
+        gd_cnts = {d.id: guard_gd_count(d.id) for d in bal_docs}
+        hi = max(gd_cnts.values())
+        lo = min(gd_cnts.values())
+        if hi - lo <= 1:
+            break
+        hi_docs = [d for d in bal_docs if gd_cnts[d.id] == hi]
+        lo_docs = [d for d in bal_docs if gd_cnts[d.id] == lo]
+        transferred_2e4 = False
+        for h_doc in hi_docs:
+            h_map = assignments_by_user[h_doc.id]
+            for gd_d in all_dates[:-1]:
+                if gd_d in holidays_set:
+                    continue
+                gd_c = h_map.get(gd_d)
+                if gd_c not in WORK_DAY_SHIFTS:
+                    continue
+                gn_d = gd_d + timedelta(days=1)
+                if gn_d in holidays_set:
+                    continue
+                gn_c = h_map.get(gn_d)
+                if gn_c not in WORK_NIGHT_SHIFTS:
+                    continue
+                if (h_doc.id, gd_d) in protected_weekly_keys or (
+                    h_doc.id,
+                    gn_d,
+                ) in protected_weekly_keys:
+                    continue
+                remove_assignment(h_doc, gd_d)
+                remove_assignment(h_doc, gn_d)
+                chosen_lo = next(
+                    (
+                        l_doc
+                        for l_doc in lo_docs
+                        if can_assign_guard_pair(
+                            l_doc, gd_d, gd_c, gn_d, gn_c, enforce_budget=False
+                        )
+                    ),
+                    None,
+                )
+                if chosen_lo is not None:
+                    place_guard_pair(chosen_lo, gd_d, gd_c, gn_d, gn_c)
+                    transferred_2e4 = True
+                    break
+                record_assignment(h_doc, gd_d, gd_c)
+                record_assignment(h_doc, gn_d, gn_c)
+            if transferred_2e4:
+                break
+        if not transferred_2e4:
+            break
+
+    # ------------------------------------------------------------------
     # Phase 2F: Mon-Sat Vacation Boundary Shifts (day before V start / day after V end)
     # Ensures every doctor with Vacaciones works on start-1 and end+1 (when eligible in-month).
     # ------------------------------------------------------------------
@@ -3778,6 +4127,39 @@ def _run_single_generation_pass(
             if best_m is not None:
                 record_assignment(doc, b_day, best_m)
                 protected_boundary_keys.add((doc.id, b_day))
+
+    # Pre-Phase 3: Place needed (GD*, GN*) pairs for day-restricted dual-guard doctors whose
+    # remaining hours cannot be covered by 6h morning shifts alone (before Phase 3/4 mornings fill open weekdays).
+    for doc in doctors:
+        if (
+            doc.id in single_day_rest_doc_ids
+            or doc.id not in dual_guard_ids
+            or not (doc.profile_rule and not doc.profile_rule.whole_week)
+        ):
+            continue
+        while (
+            (rem_pre := target_hours[doc.id] - hours_by_user[doc.id]) >= 24
+            and rem_pre > _open_work_days_count(doc) * 6
+        ):
+            if guard_pool_target(doc.id) > 0 and total_guard_count(doc.id) + 2 > guard_pool_target(doc.id):
+                break
+            best_pre_pair = None
+            best_pre_score = None
+            for cur_date in all_dates[:-1]:
+                nxt = cur_date + timedelta(days=1)
+                for gd_c, gn_c in (("GD2", "GN2"), ("GD1", "GN1"), ("GD", "GN")):
+                    if can_assign_guard_pair(doc, cur_date, gd_c, nxt, gn_c, enforce_budget=False):
+                        sc = (
+                            _night_workday_squeeze_penalty(doc, nxt, gn_c),
+                            shift_counts[doc.id][gd_c] + shift_counts[doc.id][gn_c],
+                            date_tie(doc.id, cur_date.day),
+                        )
+                        if best_pre_score is None or sc < best_pre_score:
+                            best_pre_score = sc
+                            best_pre_pair = (cur_date, gd_c, nxt, gn_c)
+            if best_pre_pair is None:
+                break
+            place_guard_pair(doc, *best_pre_pair)
 
     # ------------------------------------------------------------------
     # Phase 3: Mandatory Mon-Sat Morning Shifts (CI, AC, UCI) & Mon-Fri CN
@@ -3922,9 +4304,22 @@ def _run_single_generation_pass(
                         )
                         else 0
                     )
+                    late_week_ad_pen = (
+                        1
+                        if (
+                            code == "AD"
+                            and doc.id in dual_guard_ids
+                            and doc.profile_rule
+                            and not doc.profile_rule.whole_week
+                            and week_gd_count(doc.id, cur_date) == 0
+                            and cur_date.weekday() >= 3
+                        )
+                        else 0
+                    )
                     score = (
                         need_min5,
                         pre_gn_q,
+                        late_week_ad_pen,
                         reserved_weekday_conflict_penalty(doc, cur_date, code),
                         post_night_second_rest_penalty(doc.id, cur_date, code),
                         remainder_penalty(doc, cur_date, code),
@@ -4123,6 +4518,12 @@ def _run_single_generation_pass(
     for doc in doctors:
         if doc.id not in can_work_gn_ids or doc.id in part_time_doc_ids:
             continue
+        if (
+            doc.id in vacation_doc_ids
+            and has_6h_map[doc.id]
+            and _open_work_days_count(doc) * 6 >= (target_hours[doc.id] - hours_by_user[doc.id])
+        ):
+            continue
         while target_hours[doc.id] - hours_by_user[doc.id] >= 24:
             if guard_pool_target(doc.id) > 0 and total_guard_count(doc.id) + 2 > guard_pool_target(doc.id):
                 break
@@ -4266,7 +4667,9 @@ def _run_single_generation_pass(
                     nxt2_code = assignments_by_user[doc.id].get(nxt2)
                     nxt3_code = assignments_by_user[doc.id].get(nxt3)
                     if (nxt2_code is not None and nxt2_code not in CREDIT_SHIFTS) or (
-                        nxt3_code is not None and nxt3_code not in CREDIT_SHIFTS
+                        doc.id not in single_day_rest_doc_ids
+                        and nxt3_code is not None
+                        and nxt3_code not in CREDIT_SHIFTS
                     ):
                         continue
                     rest_free = 0 if (nxt2 > last_day or not _is_basic_morning_day(doc, nxt2)) else 1
@@ -4299,6 +4702,126 @@ def _run_single_generation_pass(
                     record_assignment(doc, nxt, old2)
                 if not upgraded_pair:
                     break
+
+            if (
+                target_hours[doc.id] - hours_by_user[doc.id] == 6
+                and not guard_pool_reached(doc.id)
+                and (
+                    guard_pool_target(doc.id) == 0
+                    or total_guard_count(doc.id) + 2 <= guard_pool_target(doc.id)
+                )
+            ):
+                triple_candidates = []
+                for cur_date in mon_sat_dates:
+                    nxt = cur_date + timedelta(days=1)
+                    nxt2 = nxt + timedelta(days=1)
+                    if (
+                        nxt2 > last_day
+                        or not _is_upgradable_morning(cur_date)
+                        or not _is_upgradable_morning(nxt)
+                    ):
+                        continue
+                    nxt3 = nxt + timedelta(days=2)
+                    nxt3_code = assignments_by_user[doc.id].get(nxt3)
+                    if (
+                        doc.id not in single_day_rest_doc_ids
+                        and nxt3_code is not None
+                        and nxt3_code not in CREDIT_SHIFTS
+                    ):
+                        continue
+                    if _is_upgradable_morning(nxt2):
+                        triple_candidates.append(
+                            (0, date_tie(doc.id, cur_date.day), cur_date, nxt, nxt2, None)
+                        )
+                    elif (
+                        assignments_by_user[doc.id].get(nxt2) == "AD"
+                        and (doc.id, nxt2) not in protected_group_keys
+                        and (doc.id, nxt2) not in pre_existing_keys
+                        and (doc.id, nxt2) not in protected_boundary_keys
+                    ):
+                        d_prev = cur_date - timedelta(days=1)
+                        if (
+                            d_prev in mon_sat_dates_set
+                            and d_prev.isocalendar()[:2] == nxt2.isocalendar()[:2]
+                            and (doc.id, d_prev) not in pre_existing_keys
+                            and (doc.id, d_prev) not in protected_boundary_keys
+                            and _is_upgradable_morning(d_prev)
+                        ):
+                            triple_candidates.append(
+                                (1, date_tie(doc.id, cur_date.day), cur_date, nxt, nxt2, d_prev)
+                            )
+                triple_candidates.sort(key=lambda item: (item[0], item[1]))
+                for _, _, cur_date, nxt, nxt2, d_prev in triple_candidates:
+                    c1 = assignments_by_user[doc.id][cur_date]
+                    c2 = assignments_by_user[doc.id][nxt]
+                    c3 = assignments_by_user[doc.id][nxt2]
+                    if d_prev is None:
+                        if (
+                            not _can_release_mandatory(cur_date, c1)
+                            or not _can_release_mandatory(nxt, c2)
+                            or not _can_release_mandatory(nxt2, c3)
+                        ):
+                            continue
+                        old1 = remove_assignment(doc, cur_date)
+                        old2 = remove_assignment(doc, nxt)
+                        old3 = remove_assignment(doc, nxt2)
+                        if old1 is None or old2 is None or old3 is None:
+                            if old1 is not None:
+                                record_assignment(doc, cur_date, old1)
+                            if old2 is not None:
+                                record_assignment(doc, nxt, old2)
+                            if old3 is not None:
+                                record_assignment(doc, nxt2, old3)
+                            continue
+                        chosen_pair = None
+                        for gd_c, gn_c in (("GD2", "GN2"), ("GD1", "GN1"), ("GD", "GN")):
+                            if can_assign_guard_pair(doc, cur_date, gd_c, nxt, gn_c, enforce_budget=False):
+                                chosen_pair = (gd_c, gn_c)
+                                break
+                        if chosen_pair is not None:
+                            place_guard_pair(doc, cur_date, chosen_pair[0], nxt, chosen_pair[1])
+                            break
+                        record_assignment(doc, cur_date, old1)
+                        record_assignment(doc, nxt, old2)
+                        record_assignment(doc, nxt2, old3)
+                    else:
+                        c_prev = assignments_by_user[doc.id][d_prev]
+                        if (
+                            not _can_release_mandatory(d_prev, c_prev)
+                            or not _can_release_mandatory(cur_date, c1)
+                            or not _can_release_mandatory(nxt, c2)
+                        ):
+                            continue
+                        old_prev = remove_assignment(doc, d_prev)
+                        old1 = remove_assignment(doc, cur_date)
+                        old2 = remove_assignment(doc, nxt)
+                        old3 = remove_assignment(doc, nxt2)
+                        if old_prev is None or old1 is None or old2 is None or old3 is None:
+                            if old_prev is not None:
+                                record_assignment(doc, d_prev, old_prev)
+                            if old1 is not None:
+                                record_assignment(doc, cur_date, old1)
+                            if old2 is not None:
+                                record_assignment(doc, nxt, old2)
+                            if old3 is not None:
+                                record_assignment(doc, nxt2, old3)
+                            continue
+                        placed_reloc = False
+                        if can_assign(doc, d_prev, "AD") and quota_weekday_capacity_ok(doc, d_prev, "AD"):
+                            record_assignment(doc, d_prev, "AD")
+                            for gd_c, gn_c in (("GD2", "GN2"), ("GD1", "GN1"), ("GD", "GN")):
+                                if can_assign_guard_pair(doc, cur_date, gd_c, nxt, gn_c, enforce_budget=False):
+                                    place_guard_pair(doc, cur_date, gd_c, nxt, gn_c)
+                                    placed_reloc = True
+                                    break
+                            if not placed_reloc:
+                                remove_assignment(doc, d_prev)
+                        if placed_reloc:
+                            break
+                        record_assignment(doc, d_prev, old_prev)
+                        record_assignment(doc, cur_date, old1)
+                        record_assignment(doc, nxt, old2)
+                        record_assignment(doc, nxt2, old3)
 
         while target_hours[doc.id] - hours_by_user[doc.id] >= 6 and not guard_pool_reached(doc.id):
             upgraded = False
@@ -4606,12 +5129,13 @@ def _run_single_generation_pass(
                     gd_count_d = sum(
                         1 for c in taken_guards_by_date[gd_d] if c in WORK_DAY_SHIFTS
                     )
-                    if gd_count_d < MIN_GD_DAILY + 1:
+                    if use_standalone_3rd_gd_mode and gd_count_d < MIN_GD_DAILY + 1:
                         continue
                     t5_cands.append(
                         (
                             (
                                 0 if gd_count_d > MIN_GD_DAILY else 1,
+                                0 if gd_c == "GD2" else 1,
                                 -gn_count_d,
                                 doc_tie(doc.id),
                                 gd_d.day,
@@ -4776,44 +5300,47 @@ def _run_single_generation_pass(
         while hours_by_user[doc.id] < target_hours[doc.id]:
             best_topup = None
             best_topup_score = None
-            for cur_date in mon_sat_dates:
-                if not is_slot_available(doc.id, cur_date):
-                    continue
-                if doc.id in part_time_doc_ids and is_blocked_outside_part_time(
-                    cur_date, unavail_by_user[doc.id]
-                ):
-                    continue
-                req_here = set(mandatory_morning_codes_for_date(cur_date))
-                for m_code in WORK_MORNING_SHIFTS:
-                    m_cnt = _morning_count_on_date(cur_date, m_code)
-                    if m_cnt >= 2:
+            for max_rep in (2, 99):
+                for cur_date in mon_sat_dates:
+                    if not is_slot_available(doc.id, cur_date):
                         continue
-                    res_v = validate_assignment(
-                        user=doc,
-                        target_date=cur_date,
-                        shift_code=m_code,
-                        existing_assignments_by_date=assignments_by_user[doc.id],
-                        holidays_set=holidays_set,
-                        unavailabilities=unavail_by_user[doc.id],
-                        other_assigned_codes_on_date=taken_guards_by_date[cur_date],
-                        existing_extra_by_date=extra_by_user[doc.id],
-                    )
-                    if res_v["errors"] or not quota_weekday_capacity_ok(doc, cur_date, m_code):
+                    if doc.id in part_time_doc_ids and is_blocked_outside_part_time(
+                        cur_date, unavail_by_user[doc.id]
+                    ):
                         continue
-                    sc = (
-                        0 if cur_date in vacation_boundary_dates_by_user[doc.id] else 1,
-                        0 if (m_code in req_here and m_code not in assigned_codes_by_date[cur_date]) else 1,
-                        post_night_second_rest_penalty(doc.id, cur_date, m_code),
-                        m_cnt,
-                        quota_priority(doc, m_code),
-                        free_gap_break_score(doc.id, cur_date),
-                        working_count_by_date[cur_date],
-                        shift_counts[doc.id][m_code],
-                        date_tie(doc.id, cur_date.day),
-                    )
-                    if best_topup_score is None or sc < best_topup_score:
-                        best_topup_score = sc
-                        best_topup = (cur_date, m_code)
+                    req_here = set(mandatory_morning_codes_for_date(cur_date))
+                    for m_code in WORK_MORNING_SHIFTS:
+                        m_cnt = _morning_count_on_date(cur_date, m_code)
+                        if m_cnt >= max_rep:
+                            continue
+                        res_v = validate_assignment(
+                            user=doc,
+                            target_date=cur_date,
+                            shift_code=m_code,
+                            existing_assignments_by_date=assignments_by_user[doc.id],
+                            holidays_set=holidays_set,
+                            unavailabilities=unavail_by_user[doc.id],
+                            other_assigned_codes_on_date=taken_guards_by_date[cur_date],
+                            existing_extra_by_date=extra_by_user[doc.id],
+                        )
+                        if res_v["errors"] or not quota_weekday_capacity_ok(doc, cur_date, m_code):
+                            continue
+                        sc = (
+                            0 if cur_date in vacation_boundary_dates_by_user[doc.id] else 1,
+                            0 if (m_code in req_here and m_code not in assigned_codes_by_date[cur_date]) else 1,
+                            post_night_second_rest_penalty(doc.id, cur_date, m_code),
+                            m_cnt,
+                            quota_priority(doc, m_code),
+                            free_gap_break_score(doc.id, cur_date),
+                            working_count_by_date[cur_date],
+                            shift_counts[doc.id][m_code],
+                            date_tie(doc.id, cur_date.day),
+                        )
+                        if best_topup_score is None or sc < best_topup_score:
+                            best_topup_score = sc
+                            best_topup = (cur_date, m_code)
+                if best_topup is not None:
+                    break
             if best_topup is None:
                 break
             record_assignment(doc, best_topup[0], best_topup[1])
@@ -4839,22 +5366,51 @@ def _run_single_generation_pass(
             + mon_sat_dates
         )
 
+        def _gd_recovery_base_ok(d: User, gd_code: str) -> bool:
+            if (
+                d.id in part_time_doc_ids
+                or (d.profile_rule and d.profile_rule.morning_only)
+                or guard_pool_target(d.id) > 0
+                or _has_fixed_guard_quota(quota_maps[d.id])
+            ):
+                return False
+            q_gd = quota_maps[d.id].get(gd_code)
+            return q_gd is None or q_gd.can_work
+
         def _eligible_gd_recovery_docs(gd_code: str, cur_date: date) -> list[User]:
-            cands = []
-            for d in doctors:
-                if (
-                    d.id in part_time_doc_ids
-                    or (d.profile_rule and d.profile_rule.morning_only)
-                    or guard_pool_target(d.id) > 0
-                    or _has_fixed_guard_quota(quota_maps[d.id])
-                    or not is_slot_available(d.id, cur_date)
-                ):
-                    continue
-                q_gd = quota_maps[d.id].get(gd_code)
-                if q_gd is not None and not q_gd.can_work:
-                    continue
-                cands.append(d)
-            cands.sort(key=lambda d: (guard_gd_count(d.id), hours_by_user[d.id], doc_tie(d.id)))
+            cands = [
+                d
+                for d in doctors
+                if _gd_recovery_base_ok(d, gd_code) and is_slot_available(d.id, cur_date)
+            ]
+            cands.sort(
+                key=lambda d: (
+                    week_gd_count(d.id, cur_date),
+                    guard_gd_count(d.id),
+                    hours_by_user[d.id],
+                    doc_tie(d.id),
+                )
+            )
+            return cands
+
+        def _same_day_morning_gd_recovery_docs(gd_code: str, cur_date: date) -> list[User]:
+            cands = [
+                d
+                for d in doctors
+                if _gd_recovery_base_ok(d, gd_code)
+                and (d.id, cur_date) not in pre_existing_keys
+                and (d.id, cur_date) not in protected_group_keys
+                and _is_movable_morning(d, cur_date)
+            ]
+            cands.sort(
+                key=lambda d: (
+                    1 if d.id in vacation_doc_ids else 0,
+                    week_gd_count(d.id, cur_date),
+                    guard_gd_count(d.id),
+                    hours_by_user[d.id],
+                    doc_tie(d.id),
+                )
+            )
             return cands
 
         for cur_date in gd_recover_dates:
@@ -4864,133 +5420,347 @@ def _run_single_generation_pass(
                     continue
                 recovered = False
                 el_docs = _eligible_gd_recovery_docs(gd_code, cur_date)
+                same_day_docs = _same_day_morning_gd_recovery_docs(gd_code, cur_date)
 
-                # Case A: Same doctor has `need_cnt` movable mornings to trade
-                for doc_a in el_docs:
-                    need_cnt = 1 if assignments_by_user[doc_a.id].get(cur_date) == "F" else 2
-                    mov_a = [
-                        d
-                        for d in mon_sat_dates
-                        if d != cur_date
-                        and (doc_a.id, d) not in pre_existing_keys
-                        and _is_movable_morning(doc_a, d)
-                    ]
-                    if len(mov_a) < need_cnt:
-                        continue
-                    prev_ha = hours_by_user[doc_a.id]
-                    picked = mov_a[:need_cnt]
-                    removed = [(d, remove_assignment(doc_a, d)) for d in picked]
-                    if (
-                        all(c is not None for _, c in removed)
-                        and can_assign(
-                            doc_a, cur_date, gd_code, max_hours=max(target_hours[doc_a.id], prev_ha)
-                        )
-                        and quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
-                    ):
-                        record_assignment(doc_a, cur_date, gd_code)
-                        recovered = True
-                        break
-                    for d_old, c_old in removed:
-                        if c_old is not None:
-                            record_assignment(doc_a, d_old, c_old)
-                if recovered:
-                    continue
-
-                # Case B: General 0h hand-off allowing donor(s) to absorb non-movable mornings
-                for doc_a in el_docs:
-                    need_cnt = 1 if assignments_by_user[doc_a.id].get(cur_date) == "F" else 2
-                    cand_m_a = [
-                        d
-                        for d in mon_sat_dates
-                        if d != cur_date
-                        and (doc_a.id, d) not in pre_existing_keys
-                        and (doc_a.id, d) not in protected_boundary_keys
-                        and _is_non_quota_single_morning(doc_a, d)
-                    ]
-                    if len(cand_m_a) < need_cnt:
-                        continue
-                    is_mov_map = {d: _is_movable_morning(doc_a, d) for d in cand_m_a}
-                    cand_m_a.sort(key=lambda d: (0 if is_mov_map[d] else 1, d.day))
-                    if need_cnt == 1:
-                        combos_a = [(d,) for d in cand_m_a]
-                    else:
-                        combos_a = [
-                            (cand_m_a[i], cand_m_a[j])
-                            for i in range(len(cand_m_a))
-                            for j in range(i + 1, len(cand_m_a))
+                for enforce_wk_5d6 in (True, False):
+                    # Case 0: Same-day 0h upgrade (swap cur_date morning + another movable morning -> gd_code)
+                    for doc_a in same_day_docs:
+                        other_mov = [
+                            d
+                            for d in mon_sat_dates
+                            if d != cur_date
+                            and (doc_a.id, d) not in pre_existing_keys
+                            and (doc_a.id, d) not in protected_group_keys
+                            and _is_movable_morning(doc_a, d)
                         ]
-                    for combo in combos_a:
+                        for d_m in other_mov:
+                            prev_ha = hours_by_user[doc_a.id]
+                            c_cur = remove_assignment(doc_a, cur_date)
+                            c_m = remove_assignment(doc_a, d_m)
+                            if (
+                                c_cur is not None
+                                and c_m is not None
+                                and can_assign(
+                                    doc_a,
+                                    cur_date,
+                                    gd_code,
+                                    max_hours=max(target_hours[doc_a.id], prev_ha),
+                                    enforce_weekly_guard_limit=enforce_wk_5d6,
+                                )
+                                and quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                            ):
+                                record_assignment(doc_a, cur_date, gd_code)
+                                recovered = True
+                                break
+                            if c_cur is not None:
+                                record_assignment(doc_a, cur_date, c_cur)
+                            if c_m is not None:
+                                record_assignment(doc_a, d_m, c_m)
+                        if recovered:
+                            break
+                    if recovered:
+                        break
+
+                    # Case A: Same doctor has `need_cnt` movable mornings to trade
+                    for doc_a in el_docs:
+                        need_cnt = 1 if assignments_by_user[doc_a.id].get(cur_date) == "F" else 2
+                        mov_a = [
+                            d
+                            for d in mon_sat_dates
+                            if d != cur_date
+                            and (doc_a.id, d) not in pre_existing_keys
+                            and _is_movable_morning(doc_a, d)
+                        ]
+                        if len(mov_a) < need_cnt:
+                            continue
                         prev_ha = hours_by_user[doc_a.id]
-                        removed = [(d, remove_assignment(doc_a, d)) for d in combo]
+                        picked = mov_a[:need_cnt]
+                        removed = [(d, remove_assignment(doc_a, d)) for d in picked]
                         if (
-                            any(c is None for _, c in removed)
-                            or not can_assign(
+                            all(c is not None for _, c in removed)
+                            and can_assign(
                                 doc_a,
                                 cur_date,
                                 gd_code,
                                 max_hours=max(target_hours[doc_a.id], prev_ha),
+                                enforce_weekly_guard_limit=enforce_wk_5d6,
                             )
-                            or not quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                            and quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
                         ):
-                            for d_old, c_old in removed:
-                                if c_old is not None:
-                                    record_assignment(doc_a, d_old, c_old)
-                            continue
-
-                        donor_moves: list[tuple[User, date, str, date]] = []
-                        handoff_ok = True
-                        for d_r, c_r in removed:
-                            if is_mov_map[d_r]:
-                                continue
-                            found_donor = False
-                            for doc_b in doctors:
-                                if doc_b.id == doc_a.id or not is_slot_available(doc_b.id, d_r):
-                                    continue
-                                mov_b = [
-                                    d
-                                    for d in mon_sat_dates
-                                    if d != d_r
-                                    and d != cur_date
-                                    and (doc_b.id, d) not in pre_existing_keys
-                                    and _is_movable_morning(doc_b, d)
-                                ]
-                                for d_b in mov_b:
-                                    prev_hb = hours_by_user[doc_b.id]
-                                    old_b = remove_assignment(doc_b, d_b)
-                                    if old_b is None:
-                                        continue
-                                    if (
-                                        can_assign(
-                                            doc_b,
-                                            d_r,
-                                            c_r,
-                                            max_hours=max(target_hours[doc_b.id], prev_hb),
-                                        )
-                                        and quota_weekday_capacity_ok(doc_b, d_r, c_r)
-                                    ):
-                                        record_assignment(doc_b, d_r, c_r)
-                                        donor_moves.append((doc_b, d_b, old_b, d_r))
-                                        found_donor = True
-                                        break
-                                    record_assignment(doc_b, d_b, old_b)
-                                if found_donor:
-                                    break
-                            if not found_donor:
-                                handoff_ok = False
-                                break
-
-                        if handoff_ok:
                             record_assignment(doc_a, cur_date, gd_code)
                             recovered = True
                             break
-
-                        for doc_b, d_b, old_b, d_r in reversed(donor_moves):
-                            remove_assignment(doc_b, d_r)
-                            record_assignment(doc_b, d_b, old_b)
                         for d_old, c_old in removed:
-                            record_assignment(doc_a, d_old, c_old)
+                            if c_old is not None:
+                                record_assignment(doc_a, d_old, c_old)
                     if recovered:
                         break
+
+                    # Case B: General 0h hand-off allowing donor(s) to absorb non-movable mornings
+                    for doc_a in el_docs:
+                        need_cnt = 1 if assignments_by_user[doc_a.id].get(cur_date) == "F" else 2
+                        cand_m_a = [
+                            d
+                            for d in mon_sat_dates
+                            if d != cur_date
+                            and (doc_a.id, d) not in pre_existing_keys
+                            and (doc_a.id, d) not in protected_boundary_keys
+                            and _is_non_quota_single_morning(doc_a, d)
+                        ]
+                        if len(cand_m_a) < need_cnt:
+                            continue
+                        is_mov_map = {d: _is_movable_morning(doc_a, d) for d in cand_m_a}
+                        cand_m_a.sort(key=lambda d: (0 if is_mov_map[d] else 1, d.day))
+                        if need_cnt == 1:
+                            combos_a = [(d,) for d in cand_m_a]
+                        else:
+                            combos_a = [
+                                (cand_m_a[i], cand_m_a[j])
+                                for i in range(len(cand_m_a))
+                                for j in range(i + 1, len(cand_m_a))
+                            ]
+                        for combo in combos_a:
+                            prev_ha = hours_by_user[doc_a.id]
+                            removed = [(d, remove_assignment(doc_a, d)) for d in combo]
+                            if (
+                                any(c is None for _, c in removed)
+                                or not can_assign(
+                                    doc_a,
+                                    cur_date,
+                                    gd_code,
+                                    max_hours=max(target_hours[doc_a.id], prev_ha),
+                                    enforce_weekly_guard_limit=enforce_wk_5d6,
+                                )
+                                or not quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                            ):
+                                for d_old, c_old in removed:
+                                    if c_old is not None:
+                                        record_assignment(doc_a, d_old, c_old)
+                                continue
+
+                            donor_moves: list[tuple[User, date, str, date]] = []
+                            handoff_ok = True
+                            for d_r, c_r in removed:
+                                if is_mov_map[d_r]:
+                                    continue
+                                found_donor = False
+                                for doc_b in doctors:
+                                    if doc_b.id == doc_a.id or not is_slot_available(doc_b.id, d_r):
+                                        continue
+                                    mov_b = [
+                                        d
+                                        for d in mon_sat_dates
+                                        if d != d_r
+                                        and d != cur_date
+                                        and (doc_b.id, d) not in pre_existing_keys
+                                        and _is_movable_morning(doc_b, d)
+                                    ]
+                                    for d_b in mov_b:
+                                        prev_hb = hours_by_user[doc_b.id]
+                                        old_b = remove_assignment(doc_b, d_b)
+                                        if old_b is None:
+                                            continue
+                                        if (
+                                            can_assign(
+                                                doc_b,
+                                                d_r,
+                                                c_r,
+                                                max_hours=max(target_hours[doc_b.id], prev_hb),
+                                            )
+                                            and quota_weekday_capacity_ok(doc_b, d_r, c_r)
+                                        ):
+                                            record_assignment(doc_b, d_r, c_r)
+                                            donor_moves.append((doc_b, d_b, old_b, d_r))
+                                            found_donor = True
+                                            break
+                                        record_assignment(doc_b, d_b, old_b)
+                                    if found_donor:
+                                        break
+                                if not found_donor:
+                                    handoff_ok = False
+                                    break
+
+                            if handoff_ok:
+                                record_assignment(doc_a, cur_date, gd_code)
+                                recovered = True
+                                break
+
+                            for doc_b, d_b, old_b, d_r in reversed(donor_moves):
+                                remove_assignment(doc_b, d_r)
+                                record_assignment(doc_b, d_b, old_b)
+                            for d_old, c_old in removed:
+                                record_assignment(doc_a, d_old, c_old)
+                        if recovered:
+                            break
+                    if recovered:
+                        break
+                if recovered:
+                    break
+
+                if not recovered:
+                    # Case C: Last-resort +6h 1-morning -> missing GD* upgrade when total hours are -6h short
+                    case_c_docs = sorted(
+                        el_docs,
+                        key=lambda d: (
+                            1 if d.id in vacation_doc_ids else 0,
+                            week_gd_count(d.id, cur_date),
+                            guard_gd_count(d.id),
+                            hours_by_user[d.id],
+                            doc_tie(d.id),
+                        ),
+                    )
+                    non_vac_c = [d for d in case_c_docs if d.id not in vacation_doc_ids]
+                    vac_c = [d for d in case_c_docs if d.id in vacation_doc_ids]
+                    non_vac_sd = [d for d in same_day_docs if d.id not in vacation_doc_ids]
+                    vac_sd = [d for d in same_day_docs if d.id in vacation_doc_ids]
+                    for group_sd, group_docs in ((non_vac_sd, non_vac_c), (vac_sd, vac_c)):
+                        if not group_sd and not group_docs:
+                            continue
+                        for enforce_wk_5d6 in (True, False):
+                            # C0: Same-day +6h upgrade (cur_date movable morning -> gd_code)
+                            for doc_a in group_sd:
+                                prev_ha = hours_by_user[doc_a.id]
+                                c_cur = remove_assignment(doc_a, cur_date)
+                                if c_cur is None:
+                                    continue
+                                if (
+                                    can_assign(
+                                        doc_a,
+                                        cur_date,
+                                        gd_code,
+                                        max_hours=max(target_hours[doc_a.id], prev_ha) + 6,
+                                        enforce_weekly_guard_limit=enforce_wk_5d6,
+                                    )
+                                    and quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                                ):
+                                    record_assignment(doc_a, cur_date, gd_code)
+                                    recovered = True
+                                    break
+                                record_assignment(doc_a, cur_date, c_cur)
+                            if recovered:
+                                break
+
+                            # C1: 1 directly movable morning on doc_a
+                            for doc_a in group_docs:
+                                mov_a = [
+                                    d
+                                    for d in mon_sat_dates
+                                    if d != cur_date
+                                    and (doc_a.id, d) not in pre_existing_keys
+                                    and _is_movable_morning(doc_a, d)
+                                ]
+                                for d_m in mov_a:
+                                    prev_ha = hours_by_user[doc_a.id]
+                                    c_old = remove_assignment(doc_a, d_m)
+                                    if c_old is None:
+                                        continue
+                                    if (
+                                        can_assign(
+                                            doc_a,
+                                            cur_date,
+                                            gd_code,
+                                            max_hours=max(target_hours[doc_a.id], prev_ha) + 6,
+                                            enforce_weekly_guard_limit=enforce_wk_5d6,
+                                        )
+                                        and quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                                    ):
+                                        record_assignment(doc_a, cur_date, gd_code)
+                                        recovered = True
+                                        break
+                                    record_assignment(doc_a, d_m, c_old)
+                                if recovered:
+                                    break
+                            if recovered:
+                                break
+
+                            # C2: 1 non-quota single morning on doc_a handed off to donor doc_b
+                            for doc_a in group_docs:
+                                cand_m_a = [
+                                    d
+                                    for d in mon_sat_dates
+                                    if d != cur_date
+                                    and (doc_a.id, d) not in pre_existing_keys
+                                    and (doc_a.id, d) not in protected_boundary_keys
+                                    and _is_non_quota_single_morning(doc_a, d)
+                                ]
+                                for d_r in cand_m_a:
+                                    prev_ha = hours_by_user[doc_a.id]
+                                    c_r = remove_assignment(doc_a, d_r)
+                                    if c_r is None:
+                                        continue
+                                    if (
+                                        not can_assign(
+                                            doc_a,
+                                            cur_date,
+                                            gd_code,
+                                            max_hours=max(target_hours[doc_a.id], prev_ha) + 6,
+                                            enforce_weekly_guard_limit=enforce_wk_5d6,
+                                        )
+                                        or not quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                                    ):
+                                        record_assignment(doc_a, d_r, c_r)
+                                        continue
+                                    found_donor = False
+                                    for doc_b in doctors:
+                                        if doc_b.id == doc_a.id or not is_slot_available(doc_b.id, d_r):
+                                            continue
+                                        mov_b = [
+                                            d
+                                            for d in mon_sat_dates
+                                            if d != d_r
+                                            and (doc_b.id, d) not in pre_existing_keys
+                                            and _is_movable_morning(doc_b, d)
+                                        ]
+                                        for d_b in mov_b:
+                                            prev_hb = hours_by_user[doc_b.id]
+                                            old_b = remove_assignment(doc_b, d_b)
+                                            if old_b is None:
+                                                continue
+                                            if (
+                                                can_assign(
+                                                    doc_b,
+                                                    d_r,
+                                                    c_r,
+                                                    max_hours=max(target_hours[doc_b.id], prev_hb),
+                                                )
+                                                and quota_weekday_capacity_ok(doc_b, d_r, c_r)
+                                            ):
+                                                record_assignment(doc_b, d_r, c_r)
+                                                found_donor = True
+                                                break
+                                            record_assignment(doc_b, d_b, old_b)
+                                        if found_donor:
+                                            break
+                                    if found_donor:
+                                        record_assignment(doc_a, cur_date, gd_code)
+                                        recovered = True
+                                        break
+                                    record_assignment(doc_a, d_r, c_r)
+                                if recovered:
+                                    break
+                            if recovered:
+                                break
+
+                            # C3: Direct +12h last-resort placement when all 0h and +6h trades fail
+                            for doc_a in group_docs:
+                                prev_ha = hours_by_user[doc_a.id]
+                                if (
+                                    can_assign(
+                                        doc_a,
+                                        cur_date,
+                                        gd_code,
+                                        max_hours=max(target_hours[doc_a.id], prev_ha) + 12,
+                                        enforce_weekly_guard_limit=enforce_wk_5d6,
+                                    )
+                                    and quota_weekday_capacity_ok(doc_a, cur_date, gd_code)
+                                ):
+                                    record_assignment(doc_a, cur_date, gd_code)
+                                    recovered = True
+                                    break
+                            if recovered:
+                                break
+                        if recovered:
+                            break
 
     # ------------------------------------------------------------------
     # Phase 5E: Consecutive Free-Day Streak Smoothing
@@ -5004,9 +5774,10 @@ def _run_single_generation_pass(
             key=lambda d: (-max_blank_streak(d.id)[0], doc_tie(d.id)),
         )
         for doc in stretch_docs:
+            min_streak_to_break = 3 if doc.id in vacation_doc_ids else 4
             while True:
                 old_len, s_start, s_end = max_blank_streak(doc.id)
-                if old_len < 4 or s_start is None or s_end is None:
+                if old_len < min_streak_to_break or s_start is None or s_end is None:
                     break
                 target_dates = [
                     d
@@ -5185,6 +5956,192 @@ def _run_single_generation_pass(
                     if improved:
                         break
 
+                if not improved and not _has_fixed_guard_quota(quota_maps[doc.id]):
+                    # Move C: 2-doctor 0h guard-pair (GD*,GN*) or standalone GD* swap when no mornings can break streak
+                    def _try_guard_block_swap(
+                        dates_a: list[date],
+                        doc_b: User,
+                        dates_b: list[date],
+                        enforce_wk: bool,
+                    ) -> bool:
+                        if set(dates_a) & set(dates_b):
+                            return False
+                        if any(d in holidays_set for d in dates_a) or any(d in holidays_set for d in dates_b):
+                            return False
+                        for d in dates_a:
+                            if (
+                                (doc.id, d) in pre_existing_keys
+                                or (doc.id, d) in protected_group_keys
+                                or (doc.id, d) in protected_boundary_keys
+                                or d in extra_by_user[doc.id]
+                            ):
+                                return False
+                        for d in dates_b:
+                            if (
+                                (doc_b.id, d) in pre_existing_keys
+                                or (doc_b.id, d) in protected_group_keys
+                                or (doc_b.id, d) in protected_boundary_keys
+                                or d in extra_by_user[doc_b.id]
+                            ):
+                                return False
+                        codes_a = [assignments_by_user[doc.id].get(d) for d in dates_a]
+                        codes_b = [assignments_by_user[doc_b.id].get(d) for d in dates_b]
+                        if any(c is None for c in codes_a) or any(c is None for c in codes_b):
+                            return False
+                        if (
+                            max_blank_streak_sim(
+                                doc.id, remove_dates=set(dates_a), add_dates=set(dates_b)
+                            )
+                            >= old_len
+                        ):
+                            return False
+                        old_len_b = max_blank_streak(doc_b.id)[0]
+                        max_b_allowed = 3 if doc_b.id in vacation_doc_ids else max(3, old_len_b)
+                        if (
+                            max_blank_streak_sim(
+                                doc_b.id, remove_dates=set(dates_b), add_dates=set(dates_a)
+                            )
+                            > max_b_allowed
+                        ):
+                            return False
+
+                        prev_h_a5c = hours_by_user[doc.id]
+                        prev_h_b5c = hours_by_user[doc_b.id]
+                        for d in dates_a:
+                            remove_assignment(doc, d, restore_holiday_f=False)
+                        for d in dates_b:
+                            remove_assignment(doc_b, d, restore_holiday_f=False)
+
+                        added_a: list[date] = []
+                        added_b: list[date] = []
+                        ok = True
+                        for d_tgt, c_b in zip(dates_b, codes_b):
+                            if c_b is None or not (
+                                can_assign(
+                                    doc,
+                                    d_tgt,
+                                    c_b,
+                                    max_hours=max(target_hours[doc.id], prev_h_a5c),
+                                    enforce_weekly_guard_limit=enforce_wk,
+                                )
+                                and quota_weekday_capacity_ok(doc, d_tgt, c_b)
+                            ):
+                                ok = False
+                                break
+                            record_assignment(doc, d_tgt, c_b)
+                            added_a.append(d_tgt)
+                        if ok:
+                            for d_src, c_a in zip(dates_a, codes_a):
+                                if c_a is None or not (
+                                    can_assign(
+                                        doc_b,
+                                        d_src,
+                                        c_a,
+                                        max_hours=max(target_hours[doc_b.id], prev_h_b5c),
+                                        enforce_weekly_guard_limit=enforce_wk,
+                                    )
+                                    and quota_weekday_capacity_ok(doc_b, d_src, c_a)
+                                ):
+                                    ok = False
+                                    break
+                                record_assignment(doc_b, d_src, c_a)
+                                added_b.append(d_src)
+                        if ok:
+                            return True
+
+                        for d in added_a:
+                            remove_assignment(doc, d, restore_holiday_f=False)
+                        for d in added_b:
+                            remove_assignment(doc_b, d, restore_holiday_f=False)
+                        for d, c in zip(dates_a, codes_a):
+                            if c is not None:
+                                record_assignment(doc, d, c)
+                        for d, c in zip(dates_b, codes_b):
+                            if c is not None:
+                                record_assignment(doc_b, d, c)
+                        return False
+
+                    pair_srcs = [
+                        d
+                        for d in all_dates[:-1]
+                        if not (s_start <= d <= s_end or s_start <= (d + timedelta(days=1)) <= s_end)
+                        and assignments_by_user[doc.id].get(d) in WORK_DAY_SHIFTS
+                        and assignments_by_user[doc.id].get(d + timedelta(days=1)) in WORK_NIGHT_SHIFTS
+                    ]
+                    solo_gd_srcs = [
+                        d
+                        for d in all_dates
+                        if not (s_start <= d <= s_end)
+                        and assignments_by_user[doc.id].get(d) in WORK_DAY_SHIFTS
+                        and assignments_by_user[doc.id].get(d + timedelta(days=1)) not in WORK_NIGHT_SHIFTS
+                    ]
+                    wk_modes = (
+                        (True, False)
+                        if (use_standalone_3rd_gd_mode or (doc.id in vacation_doc_ids and old_len >= 4))
+                        else (True,)
+                    )
+                    for enforce_wk_5c in wk_modes:
+                        # C1: Swap 2-day (GD*, GN*) guard pairs
+                        for src_d in pair_srcs:
+                            d_pair_a = [src_d, src_d + timedelta(days=1)]
+                            for doc_b in doctors:
+                                if (
+                                    doc_b.id == doc.id
+                                    or doc_b.id in part_time_doc_ids
+                                    or _has_fixed_guard_quota(quota_maps[doc_b.id])
+                                ):
+                                    continue
+                                for tgt_d in all_dates[:-1]:
+                                    nxt_t = tgt_d + timedelta(days=1)
+                                    if not (s_start <= tgt_d <= s_end or s_start <= nxt_t <= s_end):
+                                        continue
+                                    if (
+                                        assignments_by_user[doc_b.id].get(tgt_d) in WORK_DAY_SHIFTS
+                                        and assignments_by_user[doc_b.id].get(nxt_t) in WORK_NIGHT_SHIFTS
+                                    ):
+                                        if _try_guard_block_swap(
+                                            d_pair_a, doc_b, [tgt_d, nxt_t], enforce_wk_5c
+                                        ):
+                                            improved = True
+                                            smoothed_any = True
+                                            break
+                                if improved:
+                                    break
+                            if improved:
+                                break
+                        if improved:
+                            break
+
+                        # C2: Swap standalone GD* when pair swap unavailable
+                        for src_d in solo_gd_srcs:
+                            for doc_b in doctors:
+                                if (
+                                    doc_b.id == doc.id
+                                    or doc_b.id in part_time_doc_ids
+                                    or _has_fixed_guard_quota(quota_maps[doc_b.id])
+                                ):
+                                    continue
+                                for tgt_d in all_dates:
+                                    if not (s_start <= tgt_d <= s_end):
+                                        continue
+                                    if (
+                                        assignments_by_user[doc_b.id].get(tgt_d) in WORK_DAY_SHIFTS
+                                        and assignments_by_user[doc_b.id].get(tgt_d + timedelta(days=1))
+                                        not in WORK_NIGHT_SHIFTS
+                                    ):
+                                        if _try_guard_block_swap(
+                                            [src_d], doc_b, [tgt_d], enforce_wk_5c
+                                        ):
+                                            improved = True
+                                            smoothed_any = True
+                                            break
+                                if improved:
+                                    break
+                            if improved:
+                                break
+                        if improved:
+                            break
+
                 if not improved:
                     break
         if not smoothed_any:
@@ -5198,7 +6155,7 @@ def _run_single_generation_pass(
     for _ in range(2):
         improved_2day = False
         for doc in doctors:
-            if doc.id in part_time_doc_ids or not has_6h_map[doc.id]:
+            if doc.id in single_day_rest_doc_ids or not has_6h_map[doc.id]:
                 continue
             for src_d in list(mon_sat_dates):
                 code_a = assignments_by_user[doc.id].get(src_d)
@@ -5272,7 +6229,7 @@ def _run_single_generation_pass(
                     if max_blank_streak_sim(doc.id, remove_d=src_d, add_d=tgt_d) > max(4, old_len_doc):
                         continue
                     for doc_b in doctors:
-                        if doc_b.id == doc.id or doc_b.id in part_time_doc_ids:
+                        if doc_b.id == doc.id or doc_b.id in single_day_rest_doc_ids:
                             continue
                         if (
                             (doc_b.id, tgt_d) in pre_existing_keys
