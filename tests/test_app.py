@@ -867,21 +867,30 @@ def test_planeamiento_area_tables_alojamiento_intermedios_uci_and_htmx_oob(clien
     assert 'data-code="UCI"' in oob_uci[oob_uci.index("<tbody>") : oob_uci.index("</tbody>")]
 
 
-def test_render_healthz_and_database_url_normalization(client):
-    from app.config import _normalize_database_url
+def test_railway_healthz_and_sqlite_uri_resolution(client):
+    import os
+    from app.config import BASE_DIR, _resolve_database_uri
 
     resp = client.get("/healthz")
     assert resp.status_code == 200
     assert resp.get_json() == {"status": "ok"}
 
     assert (
-        _normalize_database_url("postgres://user:pass@host:5432/dbname")
-        == "postgresql+psycopg://user:pass@host:5432/dbname"
+        _resolve_database_uri(
+            {
+                "DATABASE_URL": "sqlite:////custom/path.db",
+                "RAILWAY_VOLUME_MOUNT_PATH": "/data",
+            }
+        )
+        == "sqlite:////custom/path.db"
     )
     assert (
-        _normalize_database_url("postgresql://user:pass@host:5432/dbname")
-        == "postgresql+psycopg://user:pass@host:5432/dbname"
+        _resolve_database_uri({"RAILWAY_VOLUME_MOUNT_PATH": "/data"})
+        == "sqlite:///" + os.path.join("/data", "scheduler.db")
     )
-    assert _normalize_database_url("sqlite:///instance/scheduler.db") == "sqlite:///instance/scheduler.db"
+    assert (
+        _resolve_database_uri({})
+        == "sqlite:///" + os.path.join(BASE_DIR, "instance", "scheduler.db")
+    )
 
 
