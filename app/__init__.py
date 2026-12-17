@@ -56,8 +56,6 @@ def ensure_schema_updates() -> None:
     if db.engine.dialect.name != "sqlite":
         return
     with db.engine.begin() as conn:
-        if db.engine.url.database and db.engine.url.database != ":memory:":
-            conn.execute(text("PRAGMA journal_mode=WAL"))
         rule_cols = {
             row[1] for row in conn.execute(text("PRAGMA table_info(doctor_profile_rule)")).fetchall()
         }
@@ -106,11 +104,6 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     os.makedirs(app.instance_path, exist_ok=True)
-    db_uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
-    if db_uri.startswith("sqlite:///") and not db_uri.endswith(":memory:"):
-        db_dir = os.path.dirname(db_uri[len("sqlite:///") :])
-        if db_dir:
-            os.makedirs(db_dir, exist_ok=True)
 
     db.init_app(app)
     login_manager.init_app(app)
