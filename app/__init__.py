@@ -132,3 +132,11 @@ def create_app(test_config: dict | None = None) -> Flask:
         seed_defaults()
 
     return app
+
+
+def __getattr__(name: str):
+    if name == "app":
+        instance = create_app()
+        globals()["app"] = instance
+        return instance
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
